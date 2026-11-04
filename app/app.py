@@ -27,6 +27,7 @@ CSS = """
 .rc-wrap{display:flex;flex-direction:column;gap:12px}
 .rc-sum{padding:10px 14px;border-radius:10px;border:1px solid rgba(128,128,128,.35);line-height:1.5}
 .rc-warn{border-color:#d9822b;background:rgba(217,130,43,.12)}
+.rc-info{border-color:#0b74de;background:rgba(11,116,222,.10)}
 .rc-card{display:flex;gap:14px;padding:12px;border-radius:12px;border:1px solid rgba(128,128,128,.35)}
 .rc-card img{width:120px;height:120px;object-fit:cover;border-radius:8px;flex:none;background:rgba(128,128,128,.15)}
 .rc-body{min-width:0;flex:1}
@@ -56,7 +57,14 @@ def img_tag(url):
 def render(res, ms):
     if res.get("rejected"):  # ảnh và chữ mâu thuẫn: không trả gợi ý, hướng dẫn người dùng sửa
         return (CSS + f'<div class="rc-sum rc-warn">⚠️ {esc(res["summary"])}</div>')
-    parts = [CSS, '<div class="rc-wrap">', f'<div class="rc-sum">{esc(res["summary"])} <span class="rc-meta">⚡ {ms:.0f} ms</span></div>']
+    parts = [CSS, '<div class="rc-wrap">']
+    nv = res.get("novelty")
+    if nv and nv["is_novel"]:  # ảnh không giống rõ rệt sản phẩm nào: báo mềm, vẫn hiện sản phẩm gần nhất
+        parts.append(f'<div class="rc-sum rc-info">🔎 Ảnh này không giống rõ rệt sản phẩm nào trong kho '
+                     f'(độ tương đồng cao nhất {nv["top1"]:.2f}). Có thể kho chưa có sản phẩm này, hoặc ảnh chụp '
+                     f'khác nhiều so với ảnh sản phẩm. Dưới đây là các sản phẩm gần nhất.</div>')
+    score = (f' · độ giống ảnh cao nhất {nv["top1"]:.2f} (ngưỡng báo «ảnh lạ» {nv["threshold"]:.2f})') if nv else ""
+    parts.append(f'<div class="rc-sum">{esc(res["summary"])} <span class="rc-meta">⚡ {ms:.0f} ms{score}</span></div>')
     for it in res["items"]:
         badges = "".join(f'<span class="rc-badge">{esc(t)}</span>' for t in it["labels"])
         meta = [esc(it["category"].split(" > ")[-1])]
@@ -113,7 +121,7 @@ with gr.Blocks(title="Gợi ý mua hàng từ text và ảnh (Tiki)") as demo:
     btn.click(search, [txt, img, k], out, api_name="search")
     txt.submit(search, [txt, img, k], out, api_name=False)
     gr.Markdown("<small>Demo học thuật: dữ liệu sản phẩm thu thập từ Tiki, mọi liên kết dẫn về Tiki. "
-                "Hệ thống tìm theo loại sản phẩm tốt hơn theo thông số số học (ví dụ dung tích) hoặc ý định mơ hồ. "
+                "Hệ thống còn yếu với truy vấn ý định mơ hồ và với các loại hàng có ít sản phẩm trong kho. "
                 "Không phải trang chính thức của Tiki.</small>")
 
 demo.queue(default_concurrency_limit=2, max_size=20)

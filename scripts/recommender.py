@@ -24,6 +24,9 @@ DEFAULT_PROTECT = 3   # giữ nguyên 3 kết quả đầu: KG không được �
 DEFAULT_COMPOSE = 1.0
 DEFAULT_CONFLICT_CONF = 0.7   # ngưỡng "chắc chắn về ngành"; chọn theo reports/phase5_mismatch_rule.json (từ chối nhầm <5%)
 RRF_K0 = 60
+# Ảnh lạ: cos ảnh-ảnh cao nhất < ngưỡng thì báo "kho có thể chưa có". 0.72 = phân vị 5% của ảnh (biến đổi nhẹ)
+# của sản phẩm CÓ trong kho, tức ~5% báo nhầm. Chỉ là gợi ý mềm: ảnh chụp xấu cũng cho điểm thấp (reports/phase9_report.md).
+NOVELTY_T = 0.72
 CODE_MAX_DF = 100   # mã model xuất hiện ở >100 sản phẩm thì không còn là mã riêng (vd "x10"), bỏ qua
 
 
@@ -213,6 +216,13 @@ class Recommender:
                 "image_group": self.kg.cat_name.get(gi, gi), "text_group": self.kg.cat_name.get(gt, gt),
                 "image_conf": round(si, 2), "text_conf": round(st, 2)}
 
+    def novelty(self, image_vec, exclude=None, t=None):
+        """Ảnh có giống rõ rệt sản phẩm nào trong kho không (cos ảnh-ảnh cao nhất so với ngưỡng)."""
+        t = NOVELTY_T if t is None else t
+        D, I = self.idx_img.search(np.ascontiguousarray(image_vec[None].astype(np.float32)), 2)
+        top1 = float(next(d for d, j in zip(D[0], I[0]) if j != exclude))
+        return {"is_novel": top1 < t, "top1": round(top1, 3), "threshold": t}
+
     # ---- gợi ý + câu giải thích theo mẫu ----
     def recommend(self, text=None, image=None, k=5, check=True, **kw):
         tv = self.encode_text(text) if text and text.strip() else None
@@ -226,7 +236,10 @@ class Recommender:
                     "hoặc chỉ dùng một trong hai."), "items": [], "related": [], "consistency": c}
         ranked = self.retrieve_vectors(tv, iv, n=max(50, k), text=text, **kw)
         top = [j for j, _ in ranked[:k]]
-        return self.explain(top, text, image is not None)
+        res = self.explain(top, text, image is not None)
+        if iv is not None:
+            res["novelty"] = self.novelty(iv)
+        return res
 
     def explain(self, top, text, has_image):
         rows, kg = self.rows, self.kg

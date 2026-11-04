@@ -1,0 +1,218 @@
+{
+  "N": 1000,
+  "dup_cos": 0.95,
+  "anh_goc_tham_khao": {
+    "phan_vi_top1": {
+      "co_trong_kho": {
+        "5": 1.0,
+        "25": 1.0,
+        "50": 1.0,
+        "75": 1.0,
+        "95": 1.0
+      },
+      "sp_moi": {
+        "5": 0.643,
+        "25": 0.763,
+        "50": 0.841,
+        "75": 0.9,
+        "95": 0.943
+      },
+      "danh_muc_moi": {
+        "5": 0.604,
+        "25": 0.719,
+        "50": 0.779,
+        "75": 0.848,
+        "95": 0.911
+      },
+      "nganh_moi": {
+        "5": 0.546,
+        "25": 0.654,
+        "50": 0.714,
+        "75": 0.771,
+        "95": 0.86
+      }
+    },
+    "top1_nguong_bao_nham_5%": {
+      "nguong": 1.0,
+      "bat_duoc_sp_moi": 100.0,
+      "bat_duoc_danh_muc_moi": 100.0,
+      "bat_duoc_nganh_moi": 100.0
+    },
+    "top1_nguong_bao_nham_10%": {
+      "nguong": 1.0,
+      "bat_duoc_sp_moi": 100.0,
+      "bat_duoc_danh_muc_moi": 100.0,
+      "bat_duoc_nganh_moi": 100.0
+    },
+    "AUROC_vs_co_trong_kho": {
+      "sp_moi": {
+        "top1": 1.0,
+        "z": 0.856,
+        "gap12": 0.926,
+        "thuan_la": 0.513,
+        "thuan_nganh": 0.506,
+        "logistic_5fold": 0.988
+      },
+      "danh_muc_moi": {
+        "top1": 1.0,
+        "z": 0.868,
+        "gap12": 0.942,
+        "thuan_la": 0.627,
+        "thuan_nganh": 0.6,
+        "logistic_5fold": 0.994
+      },
+      "nganh_moi": {
+        "top1": 1.0,
+        "z": 0.88,
+        "gap12": 0.956,
+        "thuan_la": 0.716,
+        "thuan_nganh": 0.753,
+        "logistic_5fold": 0.997
+      }
+    }
+  },
+  "so_ban_gan_trung": {
+    "trung_binh": 0.11,
+    "ti_le_co_it_nhat_1": 8.5
+  },
+  "anh_bien_doi_nhe": {
+    "phan_vi_top1": {
+      "co_trong_kho": {
+        "5": 0.72,
+        "25": 0.799,
+        "50": 0.85,
+        "75": 0.885,
+        "95": 0.924
+      },
+      "sp_moi": {
+        "5": 0.581,
+        "25": 0.699,
+        "50": 0.765,
+        "75": 0.816,
+        "95": 0.87
+      },
+      "danh_muc_moi": {
+        "5": 0.556,
+        "25": 0.667,
+        "50": 0.725,
+        "75": 0.783,
+        "95": 0.841
+      },
+      "nganh_moi": {
+        "5": 0.52,
+        "25": 0.617,
+        "50": 0.673,
+        "75": 0.72,
+        "95": 0.798
+      }
+    },
+    "top1_nguong_bao_nham_5%": {
+      "nguong": 0.72,
+      "bat_duoc_sp_moi": 32.4,
+      "bat_duoc_danh_muc_moi": 47.2,
+      "bat_duoc_nganh_moi": 75.2
+    },
+    "top1_nguong_bao_nham_10%": {
+      "nguong": 0.747,
+      "bat_duoc_sp_moi": 43.1,
+      "bat_duoc_danh_muc_moi": 61.4,
+      "bat_duoc_nganh_moi": 85.2
+    },
+    "AUROC_vs_co_trong_kho": {
+      "sp_moi": {
+        "top1": 0.793,
+        "z": 0.766,
+        "gap12": 0.786,
+        "thuan_la": 0.516,
+        "thuan_nganh": 0.509,
+        "logistic_5fold": 0.854
+      },
+      "danh_muc_moi": {
+        "top1": 0.874,
+        "z": 0.771,
+        "gap12": 0.8,
+        "thuan_la": 0.614,
+        "thuan_nganh": 0.599,
+        "logistic_5fold": 0.906
+      },
+      "nganh_moi": {
+        "top1": 0.946,
+        "z": 0.777,
+        "gap12": 0.82,
+        "thuan_la": 0.712,
+        "thuan_nganh": 0.744,
+        "logistic_5fold": 0.957
+      }
+    }
+  },
+  "anh_bien_doi_manh": {
+    "phan_vi_top1": {
+      "co_trong_kho": {
+        "5": 0.603,
+        "25": 0.674,
+        "50": 0.722,
+        "75": 0.777,
+        "95": 0.836
+      },
+      "sp_moi": {
+        "5": 0.573,
+        "25": 0.654,
+        "50": 0.699,
+        "75": 0.745,
+        "95": 0.808
+      },
+      "danh_muc_moi": {
+        "5": 0.561,
+        "25": 0.646,
+        "50": 0.691,
+        "75": 0.732,
+        "95": 0.794
+      },
+      "nganh_moi": {
+        "5": 0.532,
+        "25": 0.628,
+        "50": 0.671,
+        "75": 0.707,
+        "95": 0.767
+      }
+    },
+    "top1_nguong_bao_nham_5%": {
+      "nguong": 0.603,
+      "bat_duoc_sp_moi": 9.2,
+      "bat_duoc_danh_muc_moi": 11.2,
+      "bat_duoc_nganh_moi": 16.4
+    },
+    "top1_nguong_bao_nham_10%": {
+      "nguong": 0.631,
+      "bat_duoc_sp_moi": 15.8,
+      "bat_duoc_danh_muc_moi": 18.7,
+      "bat_duoc_nganh_moi": 26.5
+    },
+    "AUROC_vs_co_trong_kho": {
+      "sp_moi": {
+        "top1": 0.596,
+        "z": 0.615,
+        "gap12": 0.596,
+        "thuan_la": 0.507,
+        "thuan_nganh": 0.506,
+        "logistic_5fold": 0.636
+      },
+      "danh_muc_moi": {
+        "top1": 0.638,
+        "z": 0.605,
+        "gap12": 0.59,
+        "thuan_la": 0.563,
+        "thuan_nganh": 0.565,
+        "logistic_5fold": 0.667
+      },
+      "nganh_moi": {
+        "top1": 0.721,
+        "z": 0.605,
+        "gap12": 0.601,
+        "thuan_la": 0.62,
+        "thuan_nganh": 0.651,
+        "logistic_5fold": 0.743
+      }
+    }
+  }
+}
