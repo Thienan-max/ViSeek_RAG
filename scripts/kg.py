@@ -92,10 +92,13 @@ class KnowledgeGraph:
         }
 
 
+def load_categories(root=ROOT):
+    return json.load(open(os.path.join(root, "data", "kg", "categories.json"), encoding="utf-8"))
+
+
 def load(root=ROOT):
     rows = [json.loads(l) for l in open(os.path.join(root, "data", "processed", "tiki_final.jsonl"), encoding="utf-8") if l.strip()]
-    cats = json.load(open(os.path.join(root, "data", "kg", "categories.json"), encoding="utf-8"))
-    return KnowledgeGraph(rows, cats)
+    return KnowledgeGraph(rows, load_categories(root))
 
 
 if __name__ == "__main__":

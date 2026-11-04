@@ -2,7 +2,10 @@
 """Web demo: gợi ý mua hàng từ text và/hoặc ảnh (Tiki, tiếng Việt). Không dùng API ngoài.
 
 Chạy cục bộ:   python app/app.py            -> http://127.0.0.1:7860
-Cho phép máy khác truy cập: đặt biến môi trường GRADIO_SERVER_NAME=0.0.0.0 (và PORT nếu cần)
+Trang quản trị (duyệt sản phẩm người dùng đề xuất): đặt biến môi trường ADMIN_PASSWORD trước khi chạy
+    -> http://127.0.0.1:7861 (chỉ mở trên máy này, đăng nhập tên "admin"). Không đặt thì không mở trang quản trị.
+Link công khai tạm thời (72 giờ) cho trang người dùng: SHARE=1. Trang quản trị không bao giờ được chia sẻ.
+Cho phép máy khác trong mạng LAN truy cập: GRADIO_SERVER_NAME=0.0.0.0 (và PORT nếu cần)
 """
 import html, os, sys, time
 
@@ -12,6 +15,7 @@ from PIL import Image
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from recommender import Recommender  # noqa: E402
+from user_products import Store  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -20,7 +24,9 @@ MAX_TEXT = 200
 MAX_SIDE = 1024
 print("Đang nạp model và chỉ mục...", flush=True)
 REC = Recommender()
-print(f"Sẵn sàng: {len(REC.rows):,} sản phẩm", flush=True)
+STORE = Store(ROOT)
+LEAF_CHOICES = REC.leaf_choices()
+print(f"Sẵn sàng: {len(REC.rows):,} sản phẩm ({REC.n_user_added} do người dùng đề xuất)", flush=True)
 
 CSS = """
 <style>
@@ -28,6 +34,7 @@ CSS = """
 .rc-sum{padding:10px 14px;border-radius:10px;border:1px solid rgba(128,128,128,.35);line-height:1.5}
 .rc-warn{border-color:#d9822b;background:rgba(217,130,43,.12)}
 .rc-info{border-color:#0b74de;background:rgba(11,116,222,.10)}
+.rc-new{background:#2e9d5b}
 .rc-card{display:flex;gap:14px;padding:12px;border-radius:12px;border:1px solid rgba(128,128,128,.35)}
 .rc-card img{width:120px;height:120px;object-fit:cover;border-radius:8px;flex:none;background:rgba(128,128,128,.15)}
 .rc-body{min-width:0;flex:1}
@@ -54,15 +61,26 @@ def img_tag(url):
     return f'<img src="{esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">'
 
 
+def title(url, text):
+    """Tên sản phẩm có link Tiki; sản phẩm người dùng đề xuất (url None) thì không có link."""
+    if not url:
+        return f'<span class="rc-title">{esc(text)} <span class="rc-badge rc-new">Người dùng đề xuất</span></span>'
+    return f'<a class="rc-title" href="{esc(url)}" target="_blank" rel="noopener noreferrer">{esc(text)}</a>'
+
+
 def render(res, ms):
     if res.get("rejected"):  # ảnh và chữ mâu thuẫn: không trả gợi ý, hướng dẫn người dùng sửa
         return (CSS + f'<div class="rc-sum rc-warn">⚠️ {esc(res["summary"])}</div>')
     parts = [CSS, '<div class="rc-wrap">']
-    nv = res.get("novelty")
-    if nv and nv["is_novel"]:  # ảnh không giống rõ rệt sản phẩm nào: báo mềm, vẫn hiện sản phẩm gần nhất
+    nv, ph = res.get("novelty"), res.get("photo")
+    if ph and not ph["is_product"]:
+        parts.append(f'<div class="rc-sum rc-warn">⚠️ Ảnh này có vẻ không phải ảnh sản phẩm (giống {esc(ph["junk_label_vi"])}). '
+                     'Kết quả bên dưới có thể không liên quan; hãy thử ảnh chụp rõ sản phẩm.</div>')
+    elif nv and nv["is_novel"]:  # ảnh không giống rõ rệt sản phẩm nào: báo mềm, vẫn hiện sản phẩm gần nhất
         parts.append(f'<div class="rc-sum rc-info">🔎 Ảnh này không giống rõ rệt sản phẩm nào trong kho '
                      f'(độ tương đồng cao nhất {nv["top1"]:.2f}). Có thể kho chưa có sản phẩm này, hoặc ảnh chụp '
-                     f'khác nhiều so với ảnh sản phẩm. Dưới đây là các sản phẩm gần nhất.</div>')
+                     f'khác nhiều so với ảnh sản phẩm. Dưới đây là các sản phẩm gần nhất. '
+                     f'Nếu đây là sản phẩm mới, bạn có thể đề xuất thêm ở khung «Đề xuất» bên trái.</div>')
     score = (f' · độ giống ảnh cao nhất {nv["top1"]:.2f} (ngưỡng báo «ảnh lạ» {nv["threshold"]:.2f})') if nv else ""
     parts.append(f'<div class="rc-sum">{esc(res["summary"])} <span class="rc-meta">⚡ {ms:.0f} ms{score}</span></div>')
     for it in res["items"]:
@@ -75,7 +93,7 @@ def render(res, ms):
         why = "".join(f"<li>{esc(w)}</li>" for w in it["reasons"])
         parts.append(
             f'<div class="rc-card">{img_tag(it["thumbnail"])}<div class="rc-body">'
-            f'<a class="rc-title" href="{esc(it["url"])}" target="_blank" rel="noopener noreferrer">{it["rank"]}. {esc(it["name"])}</a>'
+            + title(it["url"], f'{it["rank"]}. {it["name"]}') +
             f'<div class="rc-price">{esc(it["price_text"])}</div>'
             f'<div class="rc-badges">{badges}</div>'
             f'<div class="rc-meta">{" · ".join(meta)}</div>'
@@ -84,23 +102,37 @@ def render(res, ms):
         parts.append('<div class="rc-sub">Có thể bạn cũng quan tâm</div>')
         for r in res["related"]:
             parts.append(
-                f'<div class="rc-rel">{img_tag(r["thumbnail"])}<div><a class="rc-title" href="{esc(r["url"])}" '
-                f'target="_blank" rel="noopener noreferrer">{esc(r["name"])}</a>'
+                f'<div class="rc-rel">{img_tag(r["thumbnail"])}<div>' + title(r["url"], r["name"]) +
                 f'<div class="rc-meta">{esc(r["price_text"])} · {esc(r["why"])}</div></div></div>')
     parts.append("</div>")
     return "".join(parts)
 
 
 def search(text, image, k):
+    """Trả (HTML kết quả, trạng thái khung đề xuất, danh mục gợi ý cho khung đề xuất)."""
     text = (text or "").strip()[:MAX_TEXT]
     if not text and image is None:
-        return '<div class="rc-sum">Hãy nhập mô tả sản phẩm hoặc tải lên một ảnh.</div>'
+        return '<div class="rc-sum">Hãy nhập mô tả sản phẩm hoặc tải lên một ảnh.</div>', gr.update(), gr.update()
+    REC.sync_overlay()  # có sản phẩm mới được duyệt thì nạp vào (chỉ kiểm tra thời điểm sửa file, rất nhẹ)
     if image is not None:
         image = image.convert("RGB")
         image.thumbnail((MAX_SIDE, MAX_SIDE))  # giới hạn kích thước để tránh tốn RAM/CPU
     t = time.perf_counter()
     res = REC.recommend(text or None, image, k=int(k))
-    return render(res, (time.perf_counter() - t) * 1000)
+    html_out = render(res, (time.perf_counter() - t) * 1000)
+    if image is None or res.get("rejected"):
+        return html_out, gr.update(), gr.update()
+    is_new = res["novelty"]["is_novel"] and res["photo"]["is_product"]
+    leaf = REC.suggest_leaf(REC.encode_image(image))
+    return html_out, gr.update(open=is_new), gr.update(value=leaf)
+
+
+def propose(image, name, leaf, price):
+    if image is None:
+        return "⚠️ Hãy tải ảnh sản phẩm ở khung «Ảnh sản phẩm» phía trên trước."
+    image = image.convert("RGB"); image.thumbnail((MAX_SIDE, MAX_SIDE))
+    ok, msg = STORE.submit(REC, image, name, leaf, price)
+    return ("✅ " if ok else "⚠️ ") + msg
 
 
 with gr.Blocks(title="Gợi ý mua hàng từ text và ảnh (Tiki)") as demo:
@@ -116,10 +148,20 @@ with gr.Blocks(title="Gợi ý mua hàng từ text và ảnh (Tiki)") as demo:
             gr.Examples(examples=[["nồi chiên không dầu 5 lít"], ["ốp lưng iphone 15 pro max chống sốc"],
                                   ["giày boots nam da bò"], ["bình giữ nhiệt 500ml"], ["sách học tiếng Anh cho trẻ em"]],
                         inputs=[txt])
+            with gr.Accordion("➕ Không thấy đúng sản phẩm? Đề xuất thêm vào kho", open=False) as acc:
+                gr.Markdown("Dùng ảnh bạn đã tải lên ở trên. Đề xuất chỉ xuất hiện trong kết quả tìm kiếm "
+                            "**sau khi quản trị viên duyệt**.")
+                p_name = gr.Textbox(label="Tên sản phẩm", max_lines=2, max_length=200)
+                p_cat = gr.Dropdown(choices=LEAF_CHOICES, label="Danh mục (đã gợi ý theo ảnh, có thể gõ để tìm)",
+                                    filterable=True)
+                p_price = gr.Number(label="Giá tham khảo (₫, không bắt buộc)", precision=0, minimum=0)
+                p_btn = gr.Button("Gửi đề xuất")
+                p_status = gr.Markdown()
         with gr.Column(scale=3):
             out = gr.HTML()
-    btn.click(search, [txt, img, k], out, api_name="search")
-    txt.submit(search, [txt, img, k], out, api_name=False)
+    btn.click(search, [txt, img, k], [out, acc, p_cat], api_name="search")
+    txt.submit(search, [txt, img, k], [out, acc, p_cat], api_name=False)
+    p_btn.click(propose, [img, p_name, p_cat, p_price], p_status, api_name=False)
     gr.Markdown("<small>Demo học thuật: dữ liệu sản phẩm thu thập từ Tiki, mọi liên kết dẫn về Tiki. "
                 "Hệ thống còn yếu với truy vấn ý định mơ hồ và với các loại hàng có ít sản phẩm trong kho. "
                 "Không phải trang chính thức của Tiki.</small>")
@@ -127,5 +169,16 @@ with gr.Blocks(title="Gợi ý mua hàng từ text và ảnh (Tiki)") as demo:
 demo.queue(default_concurrency_limit=2, max_size=20)
 
 if __name__ == "__main__":
+    pw = os.environ.get("ADMIN_PASSWORD")
+    if pw:  # trang quản trị: cùng tiến trình (dùng chung model, không tốn thêm RAM), chỉ nghe trên máy này
+        from admin import build_admin
+        admin = build_admin(REC, STORE)
+        admin.queue(default_concurrency_limit=1)
+        admin.launch(server_name="127.0.0.1", server_port=int(os.environ.get("ADMIN_PORT", "7861")),
+                     auth=("admin", pw), prevent_thread_lock=True, show_error=True)
+        print(f"Trang quản trị: http://127.0.0.1:{os.environ.get('ADMIN_PORT', '7861')} (tên đăng nhập: admin)", flush=True)
+    else:
+        print("Chưa đặt ADMIN_PASSWORD: không mở trang quản trị.", flush=True)
     demo.launch(server_name=os.environ.get("GRADIO_SERVER_NAME", "127.0.0.1"),
-                server_port=int(os.environ.get("PORT", "7860")), max_file_size="10mb", show_error=False)
+                server_port=int(os.environ.get("PORT", "7860")), max_file_size="10mb", show_error=False,
+                share=os.environ.get("SHARE") == "1")

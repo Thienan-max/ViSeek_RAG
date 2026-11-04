@@ -6,7 +6,7 @@ Không dùng API ngoài, không dịch.
     python scripts/recommender.py --image anh.jpg -k 5
     python scripts/recommender.py --text "ốp lưng iphone 15" --image anh.jpg
 """
-import argparse, os, sys
+import argparse, base64, io, json, os, sys, threading
 
 import faiss, numpy as np
 
@@ -27,6 +27,7 @@ RRF_K0 = 60
 # Ảnh lạ: cos ảnh-ảnh cao nhất < ngưỡng thì báo "kho có thể chưa có". 0.72 = phân vị 5% của ảnh (biến đổi nhẹ)
 # của sản phẩm CÓ trong kho, tức ~5% báo nhầm. Chỉ là gợi ý mềm: ảnh chụp xấu cũng cho điểm thấp (reports/phase9_report.md).
 NOVELTY_T = 0.72
+EXACT_IMG_COS = 0.95  # gần trùng ảnh (cùng ngưỡng "bản gần trùng" trong eval_novelty.py)
 CODE_MAX_DF = 100   # mã model xuất hiện ở >100 sản phẩm thì không còn là mã riêng (vd "x10"), bỏ qua
 
 
@@ -44,21 +45,87 @@ def _load_index(path):
 
 
 def vnd(x):
-    return f"{int(x):,}".replace(",", ".") + "₫"
+    return f"{int(x):,}".replace(",", ".") + "₫" if x else "chưa có giá"
+
+
+def product_url(r):
+    """Link Tiki; sản phẩm người dùng đề xuất chưa có link (None)."""
+    return None if r.get("user_added") else "https://tiki.vn/" + r["url_path"]
+
+
+# Prompt cho bộ lọc "có phải ảnh sản phẩm không" (zero-shot bằng chính CLIP). Chỉ dùng để GẮN NHÃN cho người duyệt.
+PHOTO_PROMPTS_PRODUCT = ["a product photo for an online shop", "a photo of an item for sale on a white background",
+                         "a book cover", "a photo of clothes or shoes for sale", "a photo of an electronic device",
+                         "a photo of cosmetics or a bottle", "a photo of a toy", "a photo of household goods"]
+# p_product < 0.5: chặn đề xuất + báo "không phải ảnh sản phẩm". Đo: 0.4% ảnh Tiki (2,000 ảnh) bị gắn nhầm;
+# 5/5 ảnh rác mẫu (chụp màn hình, nhiễu, màu trơn, hoá đơn, gradient) bị bắt (reports/phase10_report.md).
+PHOTO_T = 0.5
+PHOTO_PROMPTS_JUNK = ["a meme with text", "a screenshot of a website or app", "a selfie of a person's face",
+                      "a photo of a landscape", "a photo of a pet animal", "random noise", "a plain blank image",
+                      "a photo of a document or receipt"]
+JUNK_VI = dict(zip(PHOTO_PROMPTS_JUNK, ["ảnh chế có chữ (meme)", "ảnh chụp màn hình", "ảnh chân dung", "ảnh phong cảnh",
+                                        "ảnh thú cưng", "ảnh nhiễu", "ảnh trống/màu trơn", "ảnh giấy tờ, hoá đơn"]))
 
 
 class Recommender:
+    """Chỉ mục = dữ liệu gốc (không bao giờ sửa) + lớp phủ data/user_added/ (sản phẩm người dùng đề xuất, đã duyệt).
+    Mọi truy vấn và việc hoán đổi lớp phủ đi qua self.lock nên app nhiều luồng không thấy trạng thái nửa vời."""
+
     def __init__(self, root=ROOT, load_model=True):
-        self.kg = kgmod.load(root)
-        self.rows = self.kg.rows
+        self.root = root
+        base_kg = kgmod.load(root)
+        self._base_rows, self._cats = base_kg.rows, kgmod.load_categories(root)
         store = os.path.join(root, "vector_store")
-        self.idx_img = _load_index(os.path.join(store, "laion_xlmr_img_flat.index"))
-        self.idx_txt = _load_index(os.path.join(store, "laion_xlmr_txt_flat.index"))
-        assert self.idx_img.ntotal == len(self.rows) == self.idx_txt.ntotal, "index và metadata không khớp"
-        self.bm25 = BM25Index([r["name"] + " " + r["brand_name"] for r in self.rows])  # tìm theo từ khoá (mã model, thông số)
+        self._base_img = _load_index(os.path.join(store, "laion_xlmr_img_flat.index"))
+        self._base_txt = _load_index(os.path.join(store, "laion_xlmr_txt_flat.index"))
+        assert self._base_img.ntotal == len(self._base_rows) == self._base_txt.ntotal, "index và metadata không khớp"
+        self.overlay_dir = os.path.join(root, "data", "user_added")
+        self.lock = threading.RLock()
+        self._overlay_sig = None
+        self.sync_overlay(force=True, base_kg=base_kg)
         self.model = None
         if load_model:
             self._load_model()
+
+    # ---- lớp phủ sản phẩm người dùng đề xuất ----
+    def _overlay_signature(self):
+        p = os.path.join(self.overlay_dir, "products.jsonl")
+        return (os.path.getmtime(p), os.path.getsize(p)) if os.path.exists(p) else None
+
+    def _read_overlay(self):
+        p = os.path.join(self.overlay_dir, "products.jsonl")
+        if not os.path.exists(p):
+            return [], None, None
+        rows = [json.loads(l) for l in open(p, encoding="utf-8") if l.strip()]
+        n = len(rows)
+        img = np.load(os.path.join(self.overlay_dir, "img.npy"))[:n]
+        txt = np.load(os.path.join(self.overlay_dir, "txt.npy"))[:n]
+        assert len(img) == len(txt) == n, "lớp phủ: số vector và số sản phẩm không khớp"
+        from PIL import Image
+        for r in rows:  # ảnh cục bộ -> data URI để app hiển thị được mà không cần mở thư mục cho web
+            im = Image.open(os.path.join(self.overlay_dir, "images", r["image_file"])).convert("RGB")
+            im.thumbnail((280, 280)); buf = io.BytesIO(); im.save(buf, "JPEG", quality=85)
+            r["thumbnail_url"] = "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()
+        return rows, img, txt
+
+    def sync_overlay(self, force=False, base_kg=None):
+        """Nạp lại lớp phủ nếu products.jsonl đổi. Dựng mọi thứ ở ngoài khoá, chỉ hoán đổi trong khoá. Trả True nếu có nạp."""
+        sig = self._overlay_signature()
+        if not force and sig == self._overlay_sig:
+            return False
+        extra, img, txt = self._read_overlay()
+        idx_img, idx_txt = self._base_img, self._base_txt
+        if extra:
+            idx_img, idx_txt = faiss.clone_index(self._base_img), faiss.clone_index(self._base_txt)
+            idx_img.add(np.ascontiguousarray(img, dtype=np.float32)); idx_txt.add(np.ascontiguousarray(txt, dtype=np.float32))
+        rows = self._base_rows + extra
+        kg = base_kg if (base_kg is not None and not extra) else kgmod.KnowledgeGraph(rows, self._cats)
+        bm25 = BM25Index([r["name"] + " " + r["brand_name"] for r in rows])  # tìm theo từ khoá (mã model, thông số)
+        with self.lock:
+            self.kg, self.rows, self.idx_img, self.idx_txt, self.bm25 = kg, rows, idx_img, idx_txt, bm25
+            self.n_user_added = len(extra)
+            self._overlay_sig = sig
+        return True
 
     def _load_model(self):
         import open_clip, torch
@@ -87,7 +154,7 @@ class Recommender:
     # ---- truy xuất ----
     def retrieve_vectors(self, text_vec=None, image_vec=None, n=50, weights=None,
                          lam=None, mu=None, exclude=(), consensus_top=20, protect=None, compose=None, text=None,
-                         exact_code=True, spec_rerank=True):
+                         exact_code=True, spec_rerank=True, exact_image=True):
         """Hợp nhất xếp hạng (RRF) từ các cặp truy vấn-chỉ mục, rồi điều chỉnh bằng độ đồng thuận danh mục (KG).
         protect: số kết quả đầu (theo xếp hạng hợp nhất) được giữ nguyên vị trí, không để KG đẩy xuống.
         compose: khi có cả ảnh và chữ, vector truy vấn = chuẩn hoá(ảnh + compose×chữ) trong không gian chung.
@@ -146,7 +213,23 @@ class Recommender:
             ranked = self.rerank_specs(ranked, text, guard_top=0 if spec_rerank == "no_guard" else 10)
         if text and exact_code:
             ranked = self.promote_codes(ranked, text, n, ex)
+        if exact_image and image_vec is not None and text_vec is None:
+            ranked = self.promote_exact_image(ranked, image_vec, n, ex)
         return ranked
+
+    def promote_exact_image(self, ranked, image_vec, n, ex=()):
+        """Chỉ tìm bằng ảnh: kết quả ảnh->ảnh gần nhất luôn đứng hạng 1, cùng mọi bản gần trùng ảnh
+        (cos >= EXACT_IMG_COS) theo độ giống giảm dần; các hạng sau giữ thứ tự hợp nhất.
+        Lý do: nhánh ảnh->chữ trong RRF kéo cả nhóm về đúng loại hàng nhưng làm mất sản phẩm khớp nhất
+        (ảnh biến đổi nhẹ: R@1 88.8 nếu chỉ ảnh->ảnh, 51.0 qua hợp nhất; xem reports/phase10_report.md)."""
+        D, I = self.idx_img.search(np.ascontiguousarray(image_vec[None].astype(np.float32)), 10 + len(ex))
+        cand = [(int(j), float(d)) for d, j in zip(D[0], I[0]) if j >= 0 and j not in ex]
+        hits = cand[:1] + [(j, d) for j, d in cand[1:] if d >= EXACT_IMG_COS]
+        if not hits:
+            return ranked
+        keep = {j for j, _ in hits}
+        score = dict(ranked)
+        return ([(j, score.get(j, 0.0)) for j, _ in hits] + [(j, s) for j, s in ranked if j not in keep])[:n]
 
     # ---- xếp lại hạng theo luật cho truy vấn có mã model / thông số ----
     def promote_codes(self, ranked, text, n, ex=()):
@@ -216,6 +299,39 @@ class Recommender:
                 "image_group": self.kg.cat_name.get(gi, gi), "text_group": self.kg.cat_name.get(gt, gt),
                 "image_conf": round(si, 2), "text_conf": round(st, 2)}
 
+    def photo_check(self, image_vec):
+        """Xác suất (zero-shot) ảnh là ảnh sản phẩm, so với các loại ảnh rác thường gặp (meme, chụp màn hình...)."""
+        if not hasattr(self, "_photo_txt"):
+            self._photo_txt = np.stack([self.encode_text(p) for p in PHOTO_PROMPTS_PRODUCT + PHOTO_PROMPTS_JUNK])
+        logits = 100.0 * (self._photo_txt @ image_vec)  # 100 = nhiệt độ chuẩn của CLIP
+        p = np.exp(logits - logits.max()); p /= p.sum()
+        n = len(PHOTO_PROMPTS_PRODUCT)
+        j = int(np.argmax(p[n:]))
+        pp = float(p[:n].sum())
+        return {"p_product": round(pp, 3), "is_product": pp >= PHOTO_T, "junk_label": PHOTO_PROMPTS_JUNK[j],
+                "junk_label_vi": JUNK_VI[PHOTO_PROMPTS_JUNK[j]], "p_junk_label": round(float(p[n + j]), 3)}
+
+    def nearest(self, image_vec, k=10):
+        """[(idx, cos)] ảnh gần nhất trong kho (dùng để kiểm tra trùng và gợi ý danh mục khi đề xuất)."""
+        with self.lock:
+            D, I = self.idx_img.search(np.ascontiguousarray(image_vec[None].astype(np.float32)), k)
+            return [(int(j), float(d)) for d, j in zip(D[0], I[0]) if j >= 0]
+
+    def suggest_leaf(self, image_vec, k=10):
+        """Danh mục lá phổ biến nhất trong k ảnh gần nhất, làm giá trị mặc định khi người dùng đề xuất."""
+        cnt = {}
+        for j, _ in self.nearest(image_vec, k):
+            cnt[self.kg.leaf(j)] = cnt.get(self.kg.leaf(j), 0) + 1
+        return max(cnt, key=cnt.get) if cnt else None
+
+    def leaf_choices(self):
+        """[(nhãn hiển thị, id lá)] cho ô chọn danh mục, sắp theo tên."""
+        out = []
+        for leaf, members in self.kg.by_leaf.items():
+            names = self.kg.category_names(members[0])
+            out.append((" > ".join(names[-2:]) if names else leaf, leaf))
+        return sorted(out, key=lambda x: x[0].lower())
+
     def novelty(self, image_vec, exclude=None, t=None):
         """Ảnh có giống rõ rệt sản phẩm nào trong kho không (cos ảnh-ảnh cao nhất so với ngưỡng)."""
         t = NOVELTY_T if t is None else t
@@ -225,8 +341,13 @@ class Recommender:
 
     # ---- gợi ý + câu giải thích theo mẫu ----
     def recommend(self, text=None, image=None, k=5, check=True, **kw):
-        tv = self.encode_text(text) if text and text.strip() else None
+        tv = self.encode_text(text) if text and text.strip() else None   # mã hoá ở ngoài khoá (phần tốn CPU nhất)
         iv = self.encode_image(image) if image is not None else None
+        with self.lock:
+            return self._recommend(text, tv, iv, k, check, **kw)
+
+    def _recommend(self, text, tv, iv, k, check, **kw):
+        image = iv  # chỉ dùng để biết có ảnh hay không
         if check and tv is not None and iv is not None:
             c = self.check_consistency(tv, iv, exclude=kw.get("exclude", [None])[0] if kw.get("exclude") else None)
             if c["conflict"]:
@@ -239,6 +360,7 @@ class Recommender:
         res = self.explain(top, text, image is not None)
         if iv is not None:
             res["novelty"] = self.novelty(iv)
+            res["photo"] = self.photo_check(iv)
         return res
 
     def explain(self, top, text, has_image):
@@ -282,11 +404,13 @@ class Recommender:
                 why.append(f"Đang giảm {int(r['discount_rate'])}% (giá gốc {vnd(r['original_price'])}).")
             if r.get("origin") and r["origin"] != "Việt Nam":  # "Việt Nam" quá phổ biến, không mang thông tin
                 why.append(f"Xuất xứ: {r['origin']}.")
+            if r.get("user_added"):
+                why.append("Sản phẩm do người dùng đề xuất, đã được duyệt; chưa có trên Tiki.")
             items.append({
                 "rank": pos, "idx": int(j), "id": r["id"], "name": r["name"], "price": r["price"],
                 "price_text": vnd(r["price"]), "brand": r["brand_name"], "seller": r["seller_name"],
                 "rating": r["rating_average"] or None, "reviews": r["review_count"], "sold": r["quantity_sold"],
-                "category": kg.category_path_text(j), "url": "https://tiki.vn/" + r["url_path"],
+                "category": kg.category_path_text(j), "url": product_url(r),
                 "image_file": r["image_file"], "thumbnail": r["thumbnail_url"],
                 "labels": labels.get(j, []), "reasons": why})
 
@@ -300,7 +424,7 @@ class Recommender:
         if others:
             summary += " Ngoài ra còn có: " + ", ".join(f"«{o}»" for o in others[:3]) + "."
         related = [{"idx": int(x), "name": rows[x]["name"], "price_text": vnd(rows[x]["price"]), "why": why,
-                    "url": "https://tiki.vn/" + rows[x]["url_path"], "thumbnail": rows[x]["thumbnail_url"]}
+                    "url": product_url(rows[x]), "thumbnail": rows[x]["thumbnail_url"]}
                    for x, why in kg.related(top[0], exclude=top, limit=5)]
         return {"summary": summary, "items": items, "related": related}
 
