@@ -1,0 +1,64 @@
+{
+  "n": 2000,
+  "eligible_categories": 141,
+  "openai": {
+    "token_limit": 77,
+    "pct_truncated": 16.6,
+    "median_tokens": 48,
+    "t2i_not_truncated": {
+      "n": 1668,
+      "R@1": 10.91,
+      "R@10": 24.34
+    },
+    "t2i_truncated": {
+      "n": 332,
+      "R@1": 5.42,
+      "R@10": 19.28
+    },
+    "category_query_Rprecision": 3.18
+  },
+  "fashionklip": {
+    "token_limit": 77,
+    "pct_truncated": 16.6,
+    "median_tokens": 48,
+    "t2i_not_truncated": {
+      "n": 1668,
+      "R@1": 6.71,
+      "R@10": 19.66
+    },
+    "t2i_truncated": {
+      "n": 332,
+      "R@1": 2.11,
+      "R@10": 11.14
+    },
+    "category_query_Rprecision": 2.93
+  },
+  "stmulti": {
+    "token_limit": 128,
+    "pct_truncated": 0.0,
+    "median_tokens": 29,
+    "t2i_not_truncated": {
+      "n": 2000,
+      "R@1": 11.5,
+      "R@10": 28.45
+    },
+    "t2i_truncated": null,
+    "category_query_Rprecision": 7.96
+  },
+  "laion_xlmr": {
+    "token_limit": 77,
+    "pct_truncated": 0.8,
+    "median_tokens": 26,
+    "t2i_not_truncated": {
+      "n": 1984,
+      "R@1": 50.71,
+      "R@10": 85.74
+    },
+    "t2i_truncated": {
+      "n": 16,
+      "R@1": 31.25,
+      "R@10": 68.75
+    },
+    "category_query_Rprecision": 34.88
+  }
+}

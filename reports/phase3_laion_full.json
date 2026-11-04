@@ -1,0 +1,44 @@
+{
+  "n_queries": 5000,
+  "catalog": 57031,
+  "A_5000_candidates": {
+    "text_to_image": {
+      "R@1": 38.74,
+      "R@5": 66.12,
+      "R@10": 75.58,
+      "MRR": 0.5111
+    },
+    "image_to_text": {
+      "R@1": 46.84,
+      "R@5": 75.68,
+      "R@10": 83.9,
+      "MRR": 0.5966
+    }
+  },
+  "B_full_catalog_text_to_image_exact": {
+    "R@1": 15.82,
+    "R@5": 33.08,
+    "R@10": 42.24,
+    "MRR@10": 0.2338
+  },
+  "B_relevance": {
+    "text_to_image": {
+      "P@10_cung_category_la": 42.95,
+      "P@10_cung_nhom_cap2": 77.91
+    },
+    "image_to_image_loai_chinh_no": {
+      "P@10_cung_category_la": 44.13,
+      "P@10_cung_nhom_cap2": 80.54
+    },
+    "image_to_text": {
+      "P@10_cung_category_la": 46.52,
+      "P@10_cung_nhom_cap2": 80.48
+    }
+  },
+  "C_latency_ms": {
+    "hnsw_img": 0.307,
+    "hnsw_txt": 0.211,
+    "flat_img": 2.581
+  },
+  "C_hnsw_vs_flat_text_to_image_top10_overlap_pct": 94.1
+}

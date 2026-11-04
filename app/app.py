@@ -1,0 +1,123 @@
+# -*- coding: utf-8 -*-
+"""Web demo: gợi ý mua hàng từ text và/hoặc ảnh (Tiki, tiếng Việt). Không dùng API ngoài.
+
+Chạy cục bộ:   python app/app.py            -> http://127.0.0.1:7860
+Cho phép máy khác truy cập: đặt biến môi trường GRADIO_SERVER_NAME=0.0.0.0 (và PORT nếu cần)
+"""
+import html, os, sys, time
+
+import gradio as gr
+from PIL import Image
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))
+from recommender import Recommender  # noqa: E402
+
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+MAX_TEXT = 200
+MAX_SIDE = 1024
+print("Đang nạp model và chỉ mục...", flush=True)
+REC = Recommender()
+print(f"Sẵn sàng: {len(REC.rows):,} sản phẩm", flush=True)
+
+CSS = """
+<style>
+.rc-wrap{display:flex;flex-direction:column;gap:12px}
+.rc-sum{padding:10px 14px;border-radius:10px;border:1px solid rgba(128,128,128,.35);line-height:1.5}
+.rc-warn{border-color:#d9822b;background:rgba(217,130,43,.12)}
+.rc-card{display:flex;gap:14px;padding:12px;border-radius:12px;border:1px solid rgba(128,128,128,.35)}
+.rc-card img{width:120px;height:120px;object-fit:cover;border-radius:8px;flex:none;background:rgba(128,128,128,.15)}
+.rc-body{min-width:0;flex:1}
+.rc-title{font-weight:600;line-height:1.35;color:inherit;text-decoration:none;display:block}
+.rc-title:hover{text-decoration:underline}
+.rc-price{font-size:1.15em;font-weight:700;margin:4px 0}
+.rc-meta{opacity:.75;font-size:.9em}
+.rc-badges{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}
+.rc-badge{background:#0b74de;color:#fff;border-radius:999px;padding:2px 10px;font-size:.8em;font-weight:600}
+.rc-why{margin:6px 0 0;padding-left:18px;font-size:.9em}
+.rc-sub{font-weight:600;margin-top:6px}
+.rc-rel{display:flex;gap:10px;align-items:center;padding:8px;border-radius:10px;border:1px dashed rgba(128,128,128,.4)}
+.rc-rel img{width:56px;height:56px;border-radius:6px;object-fit:cover;flex:none}
+@media (max-width:600px){.rc-card img{width:84px;height:84px}}
+</style>
+"""
+
+
+def esc(s):
+    return html.escape(str(s or ""), quote=True)
+
+
+def img_tag(url):
+    return f'<img src="{esc(url)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility=\'hidden\'">'
+
+
+def render(res, ms):
+    if res.get("rejected"):  # ảnh và chữ mâu thuẫn: không trả gợi ý, hướng dẫn người dùng sửa
+        return (CSS + f'<div class="rc-sum rc-warn">⚠️ {esc(res["summary"])}</div>')
+    parts = [CSS, '<div class="rc-wrap">', f'<div class="rc-sum">{esc(res["summary"])} <span class="rc-meta">⚡ {ms:.0f} ms</span></div>']
+    for it in res["items"]:
+        badges = "".join(f'<span class="rc-badge">{esc(t)}</span>' for t in it["labels"])
+        meta = [esc(it["category"].split(" > ")[-1])]
+        if it["brand"] and it["brand"] != "No Brand":
+            meta.append("Thương hiệu " + esc(it["brand"]))
+        if it["seller"]:
+            meta.append("Bán bởi " + esc(it["seller"]))
+        why = "".join(f"<li>{esc(w)}</li>" for w in it["reasons"])
+        parts.append(
+            f'<div class="rc-card">{img_tag(it["thumbnail"])}<div class="rc-body">'
+            f'<a class="rc-title" href="{esc(it["url"])}" target="_blank" rel="noopener noreferrer">{it["rank"]}. {esc(it["name"])}</a>'
+            f'<div class="rc-price">{esc(it["price_text"])}</div>'
+            f'<div class="rc-badges">{badges}</div>'
+            f'<div class="rc-meta">{" · ".join(meta)}</div>'
+            f'<ul class="rc-why">{why}</ul></div></div>')
+    if res["related"]:
+        parts.append('<div class="rc-sub">Có thể bạn cũng quan tâm</div>')
+        for r in res["related"]:
+            parts.append(
+                f'<div class="rc-rel">{img_tag(r["thumbnail"])}<div><a class="rc-title" href="{esc(r["url"])}" '
+                f'target="_blank" rel="noopener noreferrer">{esc(r["name"])}</a>'
+                f'<div class="rc-meta">{esc(r["price_text"])} · {esc(r["why"])}</div></div></div>')
+    parts.append("</div>")
+    return "".join(parts)
+
+
+def search(text, image, k):
+    text = (text or "").strip()[:MAX_TEXT]
+    if not text and image is None:
+        return '<div class="rc-sum">Hãy nhập mô tả sản phẩm hoặc tải lên một ảnh.</div>'
+    if image is not None:
+        image = image.convert("RGB")
+        image.thumbnail((MAX_SIDE, MAX_SIDE))  # giới hạn kích thước để tránh tốn RAM/CPU
+    t = time.perf_counter()
+    res = REC.recommend(text or None, image, k=int(k))
+    return render(res, (time.perf_counter() - t) * 1000)
+
+
+with gr.Blocks(title="Gợi ý mua hàng từ text và ảnh (Tiki)") as demo:
+    gr.Markdown("# 🛍️ Gợi ý mua hàng từ chữ và ảnh\n"
+                "Gõ mô tả bằng tiếng Việt, tải ảnh lên, hoặc dùng cả hai. Hệ thống tìm trong **57.031 sản phẩm Tiki** "
+                "bằng mô hình đa ngôn ngữ, không cần dịch.")
+    with gr.Row():
+        with gr.Column(scale=2):
+            txt = gr.Textbox(label="Bạn muốn tìm gì?", placeholder="ví dụ: nồi chiên không dầu 5 lít", max_lines=3)
+            img = gr.Image(label="Ảnh sản phẩm (không bắt buộc)", type="pil", sources=["upload", "clipboard"])
+            k = gr.Slider(3, 10, value=5, step=1, label="Số gợi ý")
+            btn = gr.Button("Tìm gợi ý", variant="primary")
+            gr.Examples(examples=[["nồi chiên không dầu 5 lít"], ["ốp lưng iphone 15 pro max chống sốc"],
+                                  ["giày boots nam da bò"], ["bình giữ nhiệt 500ml"], ["sách học tiếng Anh cho trẻ em"]],
+                        inputs=[txt])
+        with gr.Column(scale=3):
+            out = gr.HTML()
+    btn.click(search, [txt, img, k], out, api_name="search")
+    txt.submit(search, [txt, img, k], out, api_name=False)
+    gr.Markdown("<small>Demo học thuật: dữ liệu sản phẩm thu thập từ Tiki, mọi liên kết dẫn về Tiki. "
+                "Hệ thống tìm theo loại sản phẩm tốt hơn theo thông số số học (ví dụ dung tích) hoặc ý định mơ hồ. "
+                "Không phải trang chính thức của Tiki.</small>")
+
+demo.queue(default_concurrency_limit=2, max_size=20)
+
+if __name__ == "__main__":
+    demo.launch(server_name=os.environ.get("GRADIO_SERVER_NAME", "127.0.0.1"),
+                server_port=int(os.environ.get("PORT", "7860")), max_file_size="10mb", show_error=False)

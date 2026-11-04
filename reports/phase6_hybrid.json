@@ -1,0 +1,105 @@
+{
+  "n": {
+    "ma_model": 300,
+    "thong_so": 177,
+    "ngu_nghia": 300
+  },
+  "ma_model": {
+    "dense_thuan": {
+      "hit@1": 6.0,
+      "hit@5": 13.0,
+      "MRR@10": 0.096
+    },
+    "hybrid_0.5": {
+      "hit@1": 11.7,
+      "hit@5": 25.7,
+      "MRR@10": 0.175
+    },
+    "hybrid_1": {
+      "hit@1": 15.3,
+      "hit@5": 60.3,
+      "MRR@10": 0.318
+    },
+    "hybrid_2": {
+      "hit@1": 46.7,
+      "hit@5": 75.7,
+      "MRR@10": 0.593
+    },
+    "bm25_thuan": {
+      "hit@1": 99.0,
+      "hit@5": 99.7,
+      "MRR@10": 0.994
+    }
+  },
+  "thong_so": {
+    "dense_thuan": {
+      "hit@1": 7.3,
+      "hit@5": 28.8,
+      "MRR@10": 0.169
+    },
+    "hybrid_0.5": {
+      "hit@1": 18.6,
+      "hit@5": 41.2,
+      "MRR@10": 0.285
+    },
+    "hybrid_1": {
+      "hit@1": 27.1,
+      "hit@5": 55.4,
+      "MRR@10": 0.392
+    },
+    "hybrid_2": {
+      "hit@1": 36.7,
+      "hit@5": 65.5,
+      "MRR@10": 0.5
+    },
+    "bm25_thuan": {
+      "hit@1": 62.1,
+      "hit@5": 78.5,
+      "MRR@10": 0.689
+    }
+  },
+  "ngu_nghia_co_dau": {
+    "dense_thuan": {
+      "P@10_la": 39.47,
+      "P@10_nhom": 77.73
+    },
+    "hybrid_0.5": {
+      "P@10_la": 45.93,
+      "P@10_nhom": 80.3
+    },
+    "hybrid_1": {
+      "P@10_la": 51.3,
+      "P@10_nhom": 83.33
+    },
+    "hybrid_2": {
+      "P@10_la": 55.5,
+      "P@10_nhom": 82.43
+    },
+    "bm25_thuan": {
+      "P@10_la": NaN,
+      "P@10_nhom": NaN
+    }
+  },
+  "ngu_nghia_khong_dau": {
+    "dense_thuan": {
+      "P@10_la": 10.6,
+      "P@10_nhom": 37.9
+    },
+    "hybrid_0.5": {
+      "P@10_la": 14.53,
+      "P@10_nhom": 41.7
+    },
+    "hybrid_1": {
+      "P@10_la": 40.33,
+      "P@10_nhom": 67.6
+    },
+    "hybrid_2": {
+      "P@10_la": 52.27,
+      "P@10_nhom": 78.67
+    },
+    "bm25_thuan": {
+      "P@10_la": NaN,
+      "P@10_nhom": NaN
+    }
+  }
+}

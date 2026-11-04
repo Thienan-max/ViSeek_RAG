@@ -1,0 +1,37 @@
+{
+  "conf=0.4": {
+    "hop_le_ten_day_du": 11.7,
+    "hop_le_danh_muc_ngan": 19.7,
+    "mau_thuan_ten_day_du": 95.0,
+    "mau_thuan_danh_muc_ngan": 90.3,
+    "chi_thuoc_tinh": 60.6
+  },
+  "conf=0.5": {
+    "hop_le_ten_day_du": 8.2,
+    "hop_le_danh_muc_ngan": 11.7,
+    "mau_thuan_ten_day_du": 87.3,
+    "mau_thuan_danh_muc_ngan": 79.2,
+    "chi_thuoc_tinh": 32.7
+  },
+  "conf=0.6": {
+    "hop_le_ten_day_du": 4.5,
+    "hop_le_danh_muc_ngan": 7.6,
+    "mau_thuan_ten_day_du": 76.4,
+    "mau_thuan_danh_muc_ngan": 70.0,
+    "chi_thuoc_tinh": 20.4
+  },
+  "conf=0.7": {
+    "hop_le_ten_day_du": 1.9,
+    "hop_le_danh_muc_ngan": 4.5,
+    "mau_thuan_ten_day_du": 65.9,
+    "mau_thuan_danh_muc_ngan": 58.0,
+    "chi_thuoc_tinh": 4.5
+  },
+  "conf=0.8": {
+    "hop_le_ten_day_du": 0.5,
+    "hop_le_danh_muc_ngan": 1.1,
+    "mau_thuan_ten_day_du": 39.7,
+    "mau_thuan_danh_muc_ngan": 35.8,
+    "chi_thuoc_tinh": 0.0
+  }
+}

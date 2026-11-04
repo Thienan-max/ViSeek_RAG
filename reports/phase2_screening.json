@@ -1,0 +1,66 @@
+{
+  "openai|n=2000": {
+    "text_to_image": {
+      "R@1": 10.0,
+      "R@5": 18.8,
+      "R@10": 23.5,
+      "MRR": 0.1465
+    },
+    "image_to_text": {
+      "R@1": 15.6,
+      "R@5": 28.75,
+      "R@10": 35.05,
+      "MRR": 0.2222
+    },
+    "text_encode_ms_cpu": 59.3,
+    "seconds": 168
+  },
+  "fashionklip|n=2000": {
+    "text_to_image": {
+      "R@1": 5.95,
+      "R@5": 13.75,
+      "R@10": 18.25,
+      "MRR": 0.1036
+    },
+    "image_to_text": {
+      "R@1": 7.25,
+      "R@5": 15.45,
+      "R@10": 19.7,
+      "MRR": 0.117
+    },
+    "text_encode_ms_cpu": 51.2,
+    "seconds": 177
+  },
+  "stmulti|n=2000": {
+    "text_to_image": {
+      "R@1": 11.5,
+      "R@5": 21.85,
+      "R@10": 28.45,
+      "MRR": 0.1733
+    },
+    "image_to_text": {
+      "R@1": 10.5,
+      "R@5": 21.5,
+      "R@10": 27.7,
+      "MRR": 0.1649
+    },
+    "text_encode_ms_cpu": 37.2,
+    "seconds": 202
+  },
+  "laion_xlmr|n=2000": {
+    "text_to_image": {
+      "R@1": 50.55,
+      "R@5": 76.85,
+      "R@10": 85.6,
+      "MRR": 0.6252
+    },
+    "image_to_text": {
+      "R@1": 60.05,
+      "R@5": 84.7,
+      "R@10": 91.15,
+      "MRR": 0.7106
+    },
+    "text_encode_ms_cpu": 95.0,
+    "seconds": 221
+  }
+}

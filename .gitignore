@@ -1,0 +1,15 @@
+# Dữ liệu và chỉ mục nặng (2.8 GB): không đưa vào git; bản sao lưu nằm trong snapshots/
+data/
+vector_store/
+snapshots/
+# Sản phẩm phụ khi biên dịch LaTeX
+report/*.aux
+report/*.log
+report/*.out
+report/*.blg
+report/*.synctex.gz
+report/*.fls
+report/*.fdb_latexmk
+# Python
+__pycache__/
+*.pyc

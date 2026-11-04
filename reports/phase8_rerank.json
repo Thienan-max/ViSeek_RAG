@@ -1,0 +1,135 @@
+{
+  "n": {
+    "ma_model": 300,
+    "thong_so": 183,
+    "ngu_nghia": 300
+  },
+  "ma_model": {
+    "hybrid_auto": {
+      "hit@1": 67.0,
+      "hit@5": 93.3,
+      "MRR@10": 0.777
+    },
+    "+ma_model": {
+      "hit@1": 99.7,
+      "hit@5": 99.7,
+      "MRR@10": 0.997
+    },
+    "+thong_so_khong_chot": {
+      "hit@1": 67.3,
+      "hit@5": 93.7,
+      "MRR@10": 0.78
+    },
+    "+thong_so": {
+      "hit@1": 67.0,
+      "hit@5": 93.3,
+      "MRR@10": 0.777
+    },
+    "+ca_hai": {
+      "hit@1": 99.7,
+      "hit@5": 99.7,
+      "MRR@10": 0.997
+    },
+    "bm25_thuan": {
+      "hit@1": 99.0,
+      "hit@5": 99.7,
+      "MRR@10": 0.994
+    }
+  },
+  "thong_so": {
+    "hybrid_auto": {
+      "hit@1": 49.2,
+      "hit@5": 78.1,
+      "MRR@10": 0.615,
+      "P@10_dung_thong_so": 34.54,
+      "P@10_la": 66.94
+    },
+    "+ma_model": {
+      "hit@1": 49.2,
+      "hit@5": 78.1,
+      "MRR@10": 0.615,
+      "P@10_dung_thong_so": 34.54,
+      "P@10_la": 66.94
+    },
+    "+thong_so_khong_chot": {
+      "hit@1": 92.9,
+      "hit@5": 96.2,
+      "MRR@10": 0.943,
+      "P@10_dung_thong_so": 68.74,
+      "P@10_la": 48.74
+    },
+    "+thong_so": {
+      "hit@1": 86.3,
+      "hit@5": 89.1,
+      "MRR@10": 0.877,
+      "P@10_dung_thong_so": 45.41,
+      "P@10_la": 65.63
+    },
+    "+ca_hai": {
+      "hit@1": 86.3,
+      "hit@5": 89.1,
+      "MRR@10": 0.877,
+      "P@10_dung_thong_so": 45.41,
+      "P@10_la": 65.63
+    },
+    "bm25_thuan": {
+      "hit@1": 63.9,
+      "hit@5": 80.3,
+      "MRR@10": 0.706,
+      "P@10_dung_thong_so": 37.05,
+      "P@10_la": 65.63
+    }
+  },
+  "ngu_nghia_co_dau": {
+    "hybrid_auto": {
+      "P@10_la": 55.4,
+      "P@10_nhom": 82.3
+    },
+    "+ma_model": {
+      "P@10_la": 55.4,
+      "P@10_nhom": 82.3
+    },
+    "+thong_so_khong_chot": {
+      "P@10_la": 55.4,
+      "P@10_nhom": 82.3
+    },
+    "+thong_so": {
+      "P@10_la": 55.4,
+      "P@10_nhom": 82.3
+    },
+    "+ca_hai": {
+      "P@10_la": 55.4,
+      "P@10_nhom": 82.3
+    },
+    "bm25_thuan": {
+      "P@10_la": 53.4,
+      "P@10_nhom": 78.9
+    }
+  },
+  "ngu_nghia_khong_dau": {
+    "hybrid_auto": {
+      "P@10_la": 52.27,
+      "P@10_nhom": 78.6
+    },
+    "+ma_model": {
+      "P@10_la": 52.27,
+      "P@10_nhom": 78.6
+    },
+    "+thong_so_khong_chot": {
+      "P@10_la": 52.27,
+      "P@10_nhom": 78.6
+    },
+    "+thong_so": {
+      "P@10_la": 52.27,
+      "P@10_nhom": 78.6
+    },
+    "+ca_hai": {
+      "P@10_la": 52.27,
+      "P@10_nhom": 78.6
+    },
+    "bm25_thuan": {
+      "P@10_la": 53.4,
+      "P@10_nhom": 78.9
+    }
+  }
+}
