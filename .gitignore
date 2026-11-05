@@ -17,3 +17,4 @@ __pycache__/
 # Giao diện web (dựng lại bằng npm install && npm run build)
 web/frontend/node_modules/
 web/frontend/dist/
+.gradio/
