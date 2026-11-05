@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Camera, Search, X } from "lucide-react";
+import { Camera, ImagePlus, Search, X } from "lucide-react";
 
 // Ô tìm kiếm: chữ và/hoặc ảnh (bấm nút máy ảnh, kéo thả, hoặc dán Ctrl+V).
 export default function SearchBox({ initialText = "", initialImage = null, onSearch, size = "lg", loading = false }) {
@@ -8,6 +8,8 @@ export default function SearchBox({ initialText = "", initialImage = null, onSea
   const [preview, setPreview] = useState(null);
   const [drag, setDrag] = useState(false);
   const inputRef = useRef(null);
+  const cameraRef = useRef(null);
+  const narrow = typeof window !== "undefined" && window.innerWidth < 640; // điện thoại: chữ gợi ý ngắn
 
   useEffect(() => setText(initialText), [initialText]);
   useEffect(() => setFile(initialImage), [initialImage]);
@@ -37,7 +39,7 @@ export default function SearchBox({ initialText = "", initialImage = null, onSea
         drag ? "border-teal ring-4 ring-teal/15" : "border-black/10 shadow-[0_6px_24px_-12px_rgba(29,43,44,.35)]"
       } ${big ? "p-2 pl-5" : "p-1.5 pl-4"}`}
     >
-      <Search className="shrink-0 text-ink-soft" size={big ? 20 : 17} />
+      <Search className="hidden shrink-0 text-ink-soft sm:block" size={big ? 20 : 17} />
       {preview && (
         <span className="relative shrink-0">
           <img src={preview} alt="Ảnh tìm kiếm" className={`${big ? "h-10 w-10" : "h-8 w-8"} rounded-lg object-cover`} />
@@ -51,13 +53,23 @@ export default function SearchBox({ initialText = "", initialImage = null, onSea
         value={text}
         onChange={(e) => setText(e.target.value)}
         maxLength={200}
-        placeholder={file ? "Thêm mô tả (không bắt buộc), ví dụ: màu nâu" : "Bạn muốn tìm gì? ví dụ: nồi chiên không dầu 5 lít"}
+        placeholder={narrow ? (file ? "Thêm mô tả…" : "Tìm gì? vd: nồi chiên 5 lít")
+          : file ? "Thêm mô tả (không bắt buộc), ví dụ: màu nâu" : "Bạn muốn tìm gì? ví dụ: nồi chiên không dầu 5 lít"}
         className={`min-w-0 flex-1 bg-transparent outline-none placeholder:text-ink-soft/60 ${big ? "text-base" : "text-sm"}`}
       />
-      <input ref={inputRef} type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
-      <button type="button" onClick={() => inputRef.current?.click()} title="Tìm bằng ảnh"
+      {/* Hai cách đưa ảnh: chụp ngay (capture mở thẳng camera sau trên điện thoại) hoặc chọn từ thư viện.
+          Trên máy tính capture bị bỏ qua, cả hai đều mở hộp chọn file. Không cần HTTPS hay quyền camera. */}
+      <input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden
+        onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
+      <input ref={inputRef} type="file" accept="image/*" hidden
+        onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
+      <button type="button" onClick={() => cameraRef.current?.click()} title="Chụp ảnh để tìm" aria-label="Chụp ảnh để tìm"
         className={`grid shrink-0 place-items-center rounded-full text-teal hover:bg-mist ${big ? "h-11 w-11" : "h-9 w-9"}`}>
         <Camera size={big ? 21 : 18} />
+      </button>
+      <button type="button" onClick={() => inputRef.current?.click()} title="Chọn ảnh từ thư viện" aria-label="Chọn ảnh từ thư viện"
+        className={`-ml-2 grid shrink-0 place-items-center rounded-full text-teal hover:bg-mist ${big ? "h-11 w-11" : "h-9 w-9"}`}>
+        <ImagePlus size={big ? 21 : 18} />
       </button>
       <button type="submit" disabled={loading}
         className={`shrink-0 rounded-full bg-teal font-medium text-white hover:bg-teal-dark disabled:opacity-60 ${
