@@ -205,6 +205,9 @@ def advise_ui(query):
     yield render_advice({"note": "🧭 Đang hiểu nhu cầu của bạn… (khoảng 8–10 giây trên CPU)"})
     for ev in advisor.advise(REC, query):
         s = ev["stage"]
+        if s == "smalltalk":
+            yield render_advice({"note": ev["message"]})
+            return
         if s == "busy":
             yield render_advice({"note": "Máy đang trả lời một câu tư vấn khác. Vui lòng thử lại sau ít giây, "
                                          "hoặc bấm một câu hỏi mẫu (trả lời ngay)."})

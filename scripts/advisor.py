@@ -19,8 +19,11 @@ MAX_ITEMS = 5
 
 # Câu cuối bắt buộc: không có nó E2B vẫn tự "suy nghĩ" dù reasoning_effort=none, JSON hợp lệ chỉ 6/12 (có nó: 12/12).
 PLANNER_SYS = (
-    "Bạn là trợ lý mua sắm trên sàn thương mại điện tử Việt Nam. Người dùng mô tả một nhu cầu hoặc hoàn cảnh. "
-    "Hãy liệt kê 1 đến 5 món đồ mà CHÍNH NGƯỜI ĐÓ nên mua để dùng trong hoàn cảnh ấy. "
+    "Bạn là trợ lý mua sắm trên sàn thương mại điện tử Việt Nam. "
+    "Trước hết xác định 'loai': 'mua_sam' nếu người dùng mô tả một nhu cầu, hoàn cảnh hoặc món muốn mua; "
+    "'khac' nếu đó là lời chào, câu hỏi về bạn, câu hỏi kiến thức hay nội dung không liên quan tới mua sắm "
+    "(khi đó 'nhu_cau' là danh sách rỗng). "
+    "Với 'mua_sam': liệt kê 1 đến 5 món đồ mà CHÍNH NGƯỜI ĐÓ nên mua để dùng trong hoàn cảnh ấy. "
     "Mỗi món gồm 'mon' (tên nhóm ngắn) và 'truy_van' (truy vấn tìm sản phẩm ngắn, giống tên sản phẩm trên sàn, "
     "chỉ một loại sản phẩm, không dùng dấu /). "
     "Nếu người dùng chỉ cần một loại sản phẩm thì chỉ trả 1 món. "
@@ -28,8 +31,10 @@ PLANNER_SYS = (
     "Ví dụ: 'đi biển 3 ngày' -> kem chống nắng, kính râm, đồ bơi, dép đi biển. "
     "Trả lời ngay bằng JSON, không suy nghĩ, không giải thích.")
 PLAN_SCHEMA = {"type": "json_schema", "json_schema": {"name": "plan", "strict": True, "schema": {
-    "type": "object", "required": ["nhu_cau", "hoi_tiep"], "properties": {
-        "nhu_cau": {"type": "array", "minItems": 1, "maxItems": MAX_ITEMS, "items": {
+    # minItems 0 + 'loai': trước đây minItems 1 buộc model bịa một món cho cả câu "hello" (ra váy maxi)
+    "type": "object", "required": ["loai", "nhu_cau", "hoi_tiep"], "properties": {
+        "loai": {"type": "string", "enum": ["mua_sam", "khac"]},
+        "nhu_cau": {"type": "array", "minItems": 0, "maxItems": MAX_ITEMS, "items": {
             "type": "object", "required": ["mon", "truy_van"],
             "properties": {"mon": {"type": "string"}, "truy_van": {"type": "string"}}}},
         "hoi_tiep": {"type": "array", "maxItems": 2, "items": {"type": "string"}}}}}}
@@ -39,6 +44,19 @@ WRITER_SYS = (
     "CHỈ nhắc tới các sản phẩm trong danh sách được cung cấp; không bịa giá, thương hiệu, số liệu hay tính năng "
     "không có trong danh sách. Món nào ghi 'kho chưa có món đúng' thì nói thẳng là kho chưa có. "
     "Có thể thêm một câu lời khuyên chung ngắn. Không dùng tiêu đề. Trả lời ngay, không suy nghĩ.")
+
+# Lời chào / câu thử: trả lời ngay, không gọi LLM (khớp sau khi bỏ dấu, chữ thường, bỏ dấu câu)
+SMALLTALK = re.compile(r"^(hello|hi|hey|helo|alo|a lo|xin chao|chao|chao ban|chao shop|chao em|chao ad|"
+                       r"test|testing|thu|ok|oke|okay|cam on|thanks|thank you|bye|tam biet|\?+)( ban| nhe| nha| a| shop| ad| em| viseek)?$")
+SMALLTALK_REPLY = ("Chào bạn! Mình là ViSeek, trợ lý mua sắm. Hãy kể nhu cầu hoặc hoàn cảnh của bạn, "
+                   "mình sẽ gợi ý những món cần mua có trong kho.")
+OFFTOPIC_REPLY = ("Mình chỉ giúp được việc chọn đồ để mua thôi. Bạn thử kể một nhu cầu cụ thể, "
+                  "ví dụ: «chuẩn bị đi cắm trại 2 ngày 1 đêm» hoặc «quà 20/10 cho mẹ khoảng 500k».")
+
+
+def is_smalltalk(query):
+    return bool(SMALLTALK.match(re.sub(r"[^a-z0-9? ]", "", strip_accents(query)).strip()))
+
 
 STOP = set(strip_accents("cho của và các những một bộ loại cái chiếc mới người dùng nam nữ size màu").split())
 
@@ -80,7 +98,7 @@ def plan(query):
     content = d["choices"][0]["message"].get("content") or ""
     p = json.loads(content)  # lỗi JSON để tầng trên xử lý
     seen, items = set(), []
-    for x in p["nhu_cau"][:MAX_ITEMS]:
+    for x in (p["nhu_cau"] if p.get("loai", "mua_sam") == "mua_sam" else [])[:MAX_ITEMS]:
         q = " ".join(x["truy_van"].split("/")[0].split())[:80]  # "váy maxi/áo thun" -> "váy maxi"
         if q and q.lower() not in seen:
             seen.add(q.lower()); items.append({"mon": x["mon"].strip()[:60], "truy_van": q})
@@ -194,7 +212,10 @@ def load_cache():
 
 def advise(rec, query, use_cache=True):
     """Generator: phát ra các sự kiện {'stage': ...} để giao diện cập nhật dần.
-    stage: busy | cached | plan | picks | text (từng mảnh) | done | error."""
+    stage: smalltalk | busy | cached | plan | picks | text (từng mảnh) | done | error."""
+    if is_smalltalk(query):
+        yield {"stage": "smalltalk", "message": SMALLTALK_REPLY, "suggestions": EXAMPLES[:3]}
+        return
     cache = load_cache() if use_cache else {}
     if _key(query) in cache:
         yield {"stage": "cached", **cache[_key(query)]}
@@ -209,6 +230,10 @@ def advise(rec, query, use_cache=True):
         except Exception as e:  # LM Studio tắt, model lỗi, JSON hỏng
             yield {"stage": "error", "message": f"Chưa gọi được mô hình ngôn ngữ cục bộ ({type(e).__name__}). "
                                                   "Hãy mở LM Studio, bật server và nạp " + LLM_MODEL + "."}
+            return
+        if not p["items"]:  # planner xác định không phải nhu cầu mua sắm: không tìm hàng, không viết lời khuyên
+            yield {"stage": "smalltalk", "message": OFFTOPIC_REPLY, "suggestions": EXAMPLES[:3],
+                   "planner_s": p["planner_s"]}
             return
         budget = parse_budget(query)
         yield {"stage": "plan", **p, "budget": budget}

@@ -25,6 +25,16 @@ function Thinking({ label }) {
 
 function Answer({ a, onAsk, onOpen }) {
   if (a.error) return <p className="rounded-2xl bg-clay-soft px-4 py-3 text-sm text-[#7a4a22]">{a.error}</p>;
+  if (a.smalltalk) return ( // lời chào / câu không phải nhu cầu mua sắm: không tìm hàng
+    <div className="space-y-3">
+      <p className="w-fit max-w-[85%] rounded-3xl rounded-bl-md border border-black/5 bg-white px-5 py-3 text-[15px]">{a.smalltalk}</p>
+      <div className="flex flex-wrap gap-2">
+        {a.suggestions?.map((s) => (
+          <button key={s} onClick={() => onAsk(s)} className="rounded-full border border-black/10 bg-white px-3.5 py-1.5 text-left text-xs text-ink-soft hover:border-teal hover:text-teal">{s}</button>
+        ))}
+      </div>
+    </div>
+  );
   return (
     <div className="space-y-5">
       {!a.items && <Thinking label="Đang hiểu nhu cầu của bạn… (khoảng 8–10 giây trên CPU)" />}
@@ -94,7 +104,8 @@ export default function Advisor({ onOpen, initialQuery = "" }) {
     const patch = (fn) => setMsgs((m) => m.map((x) => (x.id === id ? { ...x, a: fn(x.a) } : x)));
     try {
       await advise(q, (ev) => {
-        if (ev.stage === "busy") patch(() => ({ error: "Máy đang trả lời một câu tư vấn khác (máy chủ là một laptop chạy CPU). Thử lại sau ít giây, hoặc chọn một câu mẫu." }));
+        if (ev.stage === "smalltalk") patch(() => ({ smalltalk: ev.message, suggestions: ev.suggestions }));
+        else if (ev.stage === "busy") patch(() => ({ error: "Máy đang trả lời một câu tư vấn khác (máy chủ là một laptop chạy CPU). Thử lại sau ít giây, hoặc chọn một câu mẫu." }));
         else if (ev.stage === "error") patch(() => ({ error: ev.message }));
         else if (ev.stage === "cached") patch(() => ({ ...ev, done: true, cached: true }));
         else if (ev.stage === "plan") patch((a) => ({ ...a, items: ev.items, hoi_tiep: ev.hoi_tiep, budget: ev.budget }));
