@@ -13,3 +13,7 @@ report/*.fdb_latexmk
 # Python
 __pycache__/
 *.pyc
+
+# Giao diện web (dựng lại bằng npm install && npm run build)
+web/frontend/node_modules/
+web/frontend/dist/
