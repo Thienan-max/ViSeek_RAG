@@ -1,4 +1,5 @@
 import { MessageCircleHeart, Search } from "lucide-react";
+import ModelPicker from "./ModelPicker";
 
 export function Logo() {
   return (
@@ -12,7 +13,7 @@ export function Logo() {
   );
 }
 
-export function Header({ route }) {
+export function Header({ route, models, model, onModel }) {
   const link = (href, label, Icon, active) => (
     <a href={href} title={label} className={`flex items-center gap-1.5 rounded-full px-3 py-2 text-sm transition sm:px-3.5 ${
       active ? "bg-ink text-white" : "text-ink-soft hover:bg-sand"}`}>
@@ -21,8 +22,9 @@ export function Header({ route }) {
   );
   return (
     <header className="sticky top-0 z-40 border-b border-black/5 bg-cream/85 backdrop-blur">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3 sm:px-6">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-4 py-3 sm:gap-4 sm:px-6">
         <Logo />
+        <div className="ml-auto"><ModelPicker models={models} value={model} onChange={onModel} /></div>
         <nav className="flex items-center gap-1">
           {link("#/tim-kiem", "Tìm kiếm", Search, route === "search")}
           {link("#/tu-van", "Tư vấn AI", MessageCircleHeart, route === "advisor")}
@@ -40,7 +42,7 @@ export function Footer({ health }) {
           <Logo />
           <p className="max-w-sm text-sm leading-relaxed text-ink-soft">
             Tìm và tư vấn mua sắm bằng tiếng Việt và hình ảnh. Truy xuất đa phương thức kết hợp đồ thị tri thức (KG-RAG),
-            chạy hoàn toàn trên máy, không gọi API bên ngoài.
+            nhánh chữ của CLIP được fine-tune trên dữ liệu Tiki; chạy hoàn toàn trên máy, không gọi API bên ngoài.
           </p>
         </div>
         <div className="space-y-2 text-sm">
@@ -52,7 +54,7 @@ export function Footer({ health }) {
           <p className="font-semibold">Thực hiện</p>
           <p className="text-ink-soft">Vũ Thiên An · MSSV 24520081</p>
           <p className="text-ink-soft">Khoa học Dữ liệu, khoá 2024–2028</p>
-          {health && <p className="text-xs text-ink-soft/80">{health.products.toLocaleString("vi-VN")} sản phẩm trong kho · LLM: {health.llm}</p>}
+          {health && <p className="text-xs text-ink-soft/80">{health.products.toLocaleString("vi-VN")} sản phẩm trong kho · LLM: {health.llm} · ViSeek v3</p>}
         </div>
       </div>
       <p className="border-t border-black/5 px-4 py-4 text-center text-xs text-ink-soft/80">

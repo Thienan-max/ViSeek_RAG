@@ -9,19 +9,22 @@ async function asJson(res) {
 export const getCategories = () => fetch("/api/categories").then(asJson);
 export const getHealth = () => fetch("/api/health").then(asJson);
 export const getProduct = (idx) => fetch(`/api/product/${idx}`).then(asJson);
-export const getAdviseExamples = () => fetch("/api/advise/examples").then(asJson);
+export const getModels = () => fetch("/api/models").then(asJson);
+export const getAdviseExamples = (model = "") =>
+  fetch(`/api/advise/examples?model=${encodeURIComponent(model)}`).then(asJson);
 
-export function search({ text = "", image = null, k = 12 }) {
+export function search({ text = "", image = null, k = 12, model = "" }) {
   const fd = new FormData();
   fd.append("text", text);
   fd.append("k", String(k));
+  fd.append("model", model); // model chữ (v3); rỗng = mặc định của máy chủ
   if (image) fd.append("image", image);
   return fetch("/api/search", { method: "POST", body: fd }).then(asJson);
 }
 
 // Tư vấn: đọc luồng Server-Sent Events bằng fetch (dừng hẳn khi xong, không tự kết nối lại như EventSource).
-export async function advise(query, onEvent, signal) {
-  const res = await fetch(`/api/advise?q=${encodeURIComponent(query)}`, { signal });
+export async function advise(query, onEvent, signal, model = "") {
+  const res = await fetch(`/api/advise?q=${encodeURIComponent(query)}&model=${encodeURIComponent(model)}`, { signal });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
     throw new Error(data.detail || `Lỗi ${res.status}`);

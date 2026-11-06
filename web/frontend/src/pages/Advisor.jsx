@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Send, Sparkles } from "lucide-react";
 import { advise, getAdviseExamples } from "../api";
+import { modelLabel } from "../components/ModelPicker";
 import ProductCard from "../components/ProductCard";
 
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -81,14 +82,14 @@ function Answer({ a, onAsk, onOpen }) {
   );
 }
 
-export default function Advisor({ onOpen, initialQuery = "" }) {
+export default function Advisor({ onOpen, initialQuery = "", model = "", models = [] }) {
   const [msgs, setMsgs] = useState([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [examples, setExamples] = useState([]);
   const endRef = useRef(null);
 
-  useEffect(() => { getAdviseExamples().then(setExamples).catch(() => {}); }, []);
+  useEffect(() => { getAdviseExamples(model).then(setExamples).catch(() => {}); }, [model]); // "trả lời ngay" tuỳ model
   useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [msgs]);
   const asked = useRef(false);
   useEffect(() => { // link chia sẻ được: #/tu-van?q=...
@@ -100,7 +101,7 @@ export default function Advisor({ onOpen, initialQuery = "" }) {
     if (q.length < 3 || busy) return;
     setInput(""); setBusy(true);
     const id = Date.now();
-    setMsgs((m) => [...m, { id, q, a: {} }]);
+    setMsgs((m) => [...m, { id, q, model, a: {} }]);
     const patch = (fn) => setMsgs((m) => m.map((x) => (x.id === id ? { ...x, a: fn(x.a) } : x)));
     try {
       await advise(q, (ev) => {
@@ -112,7 +113,7 @@ export default function Advisor({ onOpen, initialQuery = "" }) {
         else if (ev.stage === "picks") patch((a) => ({ ...a, picks: ev.picks }));
         else if (ev.stage === "text") patch((a) => ({ ...a, text: ev.text }));
         else if (ev.stage === "done") patch((a) => ({ ...a, ...ev, done: true }));
-      });
+      }, undefined, model);
     } catch (e) {
       patch(() => ({ error: e.message }));
     } finally {
@@ -148,6 +149,7 @@ export default function Advisor({ onOpen, initialQuery = "" }) {
           <div key={m.id} className="fade-up space-y-4">
             <div className="ml-auto w-fit max-w-[85%] rounded-3xl rounded-br-md bg-teal px-5 py-3 text-white">{m.q}</div>
             <Answer a={m.a} onAsk={ask} onOpen={onOpen} />
+            {m.model && <p className="text-[11px] text-ink-soft/70">Tìm món bằng model {modelLabel(models, m.model)}</p>}
           </div>
         ))}
         <div ref={endRef} />

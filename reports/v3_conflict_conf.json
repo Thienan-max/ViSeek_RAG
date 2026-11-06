@@ -1,0 +1,116 @@
+{
+ "ft": {
+  "0.6": {
+   "hop_le_ten": 3.5000000000000004,
+   "hop_le_ngan": 8.6,
+   "thuoc_tinh": 28.9,
+   "mau_thuan_ten": 79.5,
+   "mau_thuan_ngan": 70.3
+  },
+  "0.7": {
+   "hop_le_ten": 1.0999999999999999,
+   "hop_le_ngan": 5.5,
+   "thuoc_tinh": 9.5,
+   "mau_thuan_ten": 69.5,
+   "mau_thuan_ngan": 59.199999999999996
+  },
+  "0.8": {
+   "hop_le_ten": 0.3,
+   "hop_le_ngan": 1.3,
+   "thuoc_tinh": 3.4000000000000004,
+   "mau_thuan_ten": 44.800000000000004,
+   "mau_thuan_ngan": 36.3
+  },
+  "0.9": {
+   "hop_le_ten": 0.0,
+   "hop_le_ngan": 0.2,
+   "thuoc_tinh": 3.1,
+   "mau_thuan_ten": 28.499999999999996,
+   "mau_thuan_ngan": 20.5
+  },
+  "1.0": {
+   "hop_le_ten": 0.0,
+   "hop_le_ngan": 0.0,
+   "thuoc_tinh": 0.0,
+   "mau_thuan_ten": 0.0,
+   "mau_thuan_ngan": 0.0
+  },
+  "chon": 0.8
+ },
+ "ft_kg": {
+  "0.6": {
+   "hop_le_ten": 3.6999999999999997,
+   "hop_le_ngan": 9.0,
+   "thuoc_tinh": 25.4,
+   "mau_thuan_ten": 76.5,
+   "mau_thuan_ngan": 67.80000000000001
+  },
+  "0.7": {
+   "hop_le_ten": 1.7000000000000002,
+   "hop_le_ngan": 5.800000000000001,
+   "thuoc_tinh": 9.5,
+   "mau_thuan_ten": 65.7,
+   "mau_thuan_ngan": 57.4
+  },
+  "0.8": {
+   "hop_le_ten": 0.3,
+   "hop_le_ngan": 1.6,
+   "thuoc_tinh": 3.4000000000000004,
+   "mau_thuan_ten": 42.0,
+   "mau_thuan_ngan": 33.0
+  },
+  "0.9": {
+   "hop_le_ten": 0.0,
+   "hop_le_ngan": 0.3,
+   "thuoc_tinh": 3.1,
+   "mau_thuan_ten": 27.0,
+   "mau_thuan_ngan": 20.9
+  },
+  "1.0": {
+   "hop_le_ten": 0.0,
+   "hop_le_ngan": 0.0,
+   "thuoc_tinh": 0.0,
+   "mau_thuan_ten": 0.0,
+   "mau_thuan_ngan": 0.0
+  },
+  "chon": 0.8
+ },
+ "goc": {
+  "0.6": {
+   "hop_le_ten": 3.6999999999999997,
+   "hop_le_ngan": 8.6,
+   "thuoc_tinh": 20.599999999999998,
+   "mau_thuan_ten": 74.2,
+   "mau_thuan_ngan": 68.8
+  },
+  "0.7": {
+   "hop_le_ten": 1.5,
+   "hop_le_ngan": 4.3,
+   "thuoc_tinh": 5.0,
+   "mau_thuan_ten": 63.1,
+   "mau_thuan_ngan": 56.8
+  },
+  "0.8": {
+   "hop_le_ten": 0.2,
+   "hop_le_ngan": 1.2,
+   "thuoc_tinh": 0.0,
+   "mau_thuan_ten": 36.8,
+   "mau_thuan_ngan": 35.0
+  },
+  "0.9": {
+   "hop_le_ten": 0.0,
+   "hop_le_ngan": 0.3,
+   "thuoc_tinh": 0.0,
+   "mau_thuan_ten": 23.5,
+   "mau_thuan_ngan": 20.3
+  },
+  "1.0": {
+   "hop_le_ten": 0.0,
+   "hop_le_ngan": 0.0,
+   "thuoc_tinh": 0.0,
+   "mau_thuan_ten": 0.0,
+   "mau_thuan_ngan": 0.0
+  },
+  "chon": 0.7
+ }
+}

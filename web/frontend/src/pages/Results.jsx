@@ -1,13 +1,14 @@
 import { AlertTriangle, ScanSearch } from "lucide-react";
 import SearchBox from "../components/SearchBox";
 import ProductCard from "../components/ProductCard";
+import { modelLabel } from "../components/ModelPicker";
 
 function Banner({ tone = "info", children }) {
   const cls = tone === "warn" ? "border-clay/30 bg-clay-soft text-[#7a4a22]" : "border-teal/20 bg-mist text-teal-dark";
   return <div className={`fade-up flex gap-3 rounded-2xl border px-5 py-4 text-sm leading-relaxed ${cls}`}>{children}</div>;
 }
 
-export default function Results({ query, state, onSearch, onOpen }) {
+export default function Results({ query, state, onSearch, onOpen, models }) {
   const { loading, result: r, error } = state;
   return (
     <main className="mx-auto max-w-6xl px-4 pt-8 sm:px-6">
@@ -37,7 +38,7 @@ export default function Results({ query, state, onSearch, onOpen }) {
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <p className="max-w-3xl text-sm text-ink-soft">{r.summary}</p>
               <p className="text-xs text-ink-soft/70">
-                {r.ms} ms{r.novelty ? ` · độ giống ảnh cao nhất ${r.novelty.top1.toFixed(2)}` : ""}
+                {r.model ? `Model ${modelLabel(models, r.model)} · ` : ""}{r.ms} ms{r.novelty ? ` · độ giống ảnh cao nhất ${r.novelty.top1.toFixed(2)}` : ""}
               </p>
             </div>
             <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">

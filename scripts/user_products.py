@@ -83,7 +83,7 @@ class Store:
         meta = json.load(open(os.path.join(d, "meta.json"), encoding="utf-8"))
         from PIL import Image
         img = Image.open(os.path.join(d, "image.jpg")).convert("RGB")
-        iv, tv = rec.encode_image(img), rec.encode_text(meta["name"])  # tên -> text index, giống build_index.py
+        iv, tv = rec.encode_image(img), rec.encode_text(meta["name"], "goc")  # tên -> text index (model gốc; model fine-tune mã hoá lại khi nạp lớp phủ)
         fname = pid + ".jpg"
         shutil.copy(os.path.join(d, "image.jpg"), os.path.join(self.overlay, "images", fname))
         same_leaf = rec.kg.by_leaf[meta["leaf"]][0]

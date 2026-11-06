@@ -67,25 +67,59 @@ JUNK_VI = dict(zip(PHOTO_PROMPTS_JUNK, ["ảnh chế có chữ (meme)", "ảnh c
                                         "ảnh thú cưng", "ảnh nhiễu", "ảnh trống/màu trơn", "ảnh giấy tờ, hoá đơn"]))
 
 
+# ---- các model chữ (nhánh ảnh và index ảnh dùng chung) ----
+# Fine-tune kiểu LiT: chỉ 4 layer cuối XLM-R + proj khác nhau giữa các model (reports/ft_report.md).
+# Thứ tự = thứ tự hiển thị trên giao diện. "run" = thư mục trong data/finetune/runs/ (None = model gốc).
+TEXT_MODELS = {
+    "ft": {"label": "Fine-tune", "run": "gallery_l4",
+           "desc": "Fine-tune 4 layer cuối nhánh chữ trên 50k sản phẩm Tiki, negative = toàn bộ 50k ảnh train"},
+    "ft_kg": {"label": "Fine-tune + KG", "run": "kg_l4",
+              "desc": "Fine-tune như trên nhưng negative trong lô, nửa số lô dựng theo danh mục lá của KG (hard negative)"},
+    "goc": {"label": "Gốc", "run": None,
+            "desc": "LAION XLM-R ViT-B/32 zero-shot, chưa fine-tune"},
+}
+DEFAULT_TEXT_MODEL = os.environ.get("VISEEK_TEXT_MODEL", "ft")  # biến môi trường để chạy lại các script đánh giá theo model
+FT_START = 8   # layer đầu tiên được fine-tune (0-index); 0..7 dùng chung
+
+
+def txt_index_path(store, run):
+    return os.path.join(store, "laion_xlmr_txt_flat.index" if run is None else f"laion_xlmr_txt_flat_{run}.index")
+
+
 class Recommender:
     """Chỉ mục = dữ liệu gốc (không bao giờ sửa) + lớp phủ data/user_added/ (sản phẩm người dùng đề xuất, đã duyệt).
-    Mọi truy vấn và việc hoán đổi lớp phủ đi qua self.lock nên app nhiều luồng không thấy trạng thái nửa vời."""
+    Mọi truy vấn và việc hoán đổi lớp phủ đi qua self.lock nên app nhiều luồng không thấy trạng thái nửa vời.
+    Có nhiều model chữ (TEXT_MODELS); mỗi model có index chữ riêng, index ảnh dùng chung."""
 
-    def __init__(self, root=ROOT, load_model=True):
+    def __init__(self, root=ROOT, load_model=True, text_models=None):
         self.root = root
         base_kg = kgmod.load(root)
         self._base_rows, self._cats = base_kg.rows, kgmod.load_categories(root)
         store = os.path.join(root, "vector_store")
         self._base_img = _load_index(os.path.join(store, "laion_xlmr_img_flat.index"))
-        self._base_txt = _load_index(os.path.join(store, "laion_xlmr_txt_flat.index"))
-        assert self._base_img.ntotal == len(self._base_rows) == self._base_txt.ntotal, "index và metadata không khớp"
+        names = list(text_models or TEXT_MODELS)
+        # model nào thiếu index/checkpoint thì bỏ qua (vd máy chưa chạy fine-tune) thay vì sập
+        self.text_models = [m for m in names if os.path.exists(txt_index_path(store, TEXT_MODELS[m]["run"]))]
+        assert self.text_models, "không có index chữ nào"
+        self.default_model = DEFAULT_TEXT_MODEL if DEFAULT_TEXT_MODEL in self.text_models else self.text_models[0]
+        self._base_txt = {m: _load_index(txt_index_path(store, TEXT_MODELS[m]["run"])) for m in self.text_models}
+        for m, ix in self._base_txt.items():
+            assert self._base_img.ntotal == len(self._base_rows) == ix.ntotal, f"index ({m}) và metadata không khớp"
         self.overlay_dir = os.path.join(root, "data", "user_added")
         self.lock = threading.RLock()
         self._overlay_sig = None
-        self.sync_overlay(force=True, base_kg=base_kg)
         self.model = None
         if load_model:
-            self._load_model()
+            self._load_model()  # nạp trước lớp phủ: lớp phủ cần mã hoá lại tên theo từng model chữ
+        self.sync_overlay(force=True, base_kg=base_kg)
+
+    def model_key(self, text_model):
+        """Tên model hợp lệ (None/không biết -> mặc định)."""
+        return text_model if text_model in self.text_models else self.default_model
+
+    @property
+    def idx_txt(self):  # tương thích code cũ: index chữ của model mặc định
+        return self.idx_txt_by[self.default_model]
 
     # ---- lớp phủ sản phẩm người dùng đề xuất ----
     def _overlay_signature(self):
@@ -114,15 +148,21 @@ class Recommender:
         if not force and sig == self._overlay_sig:
             return False
         extra, img, txt = self._read_overlay()
-        idx_img, idx_txt = self._base_img, self._base_txt
+        idx_img, idx_txt = self._base_img, dict(self._base_txt)
         if extra:
-            idx_img, idx_txt = faiss.clone_index(self._base_img), faiss.clone_index(self._base_txt)
-            idx_img.add(np.ascontiguousarray(img, dtype=np.float32)); idx_txt.add(np.ascontiguousarray(txt, dtype=np.float32))
+            idx_img = faiss.clone_index(self._base_img)
+            idx_img.add(np.ascontiguousarray(img, dtype=np.float32))
+            for m in self.text_models:
+                # txt.npy được ghi bằng model gốc; model khác thì mã hoá lại tên (lớp phủ chỉ vài chục sản phẩm)
+                vec = txt if (TEXT_MODELS[m]["run"] is None or self.model is None) else \
+                    np.stack([self.encode_text(r["name"], m) for r in extra])
+                idx_txt[m] = faiss.clone_index(self._base_txt[m])
+                idx_txt[m].add(np.ascontiguousarray(vec, dtype=np.float32))
         rows = self._base_rows + extra
         kg = base_kg if (base_kg is not None and not extra) else kgmod.KnowledgeGraph(rows, self._cats)
         bm25 = BM25Index([r["name"] + " " + r["brand_name"] for r in rows])  # tìm theo từ khoá (mã model, thông số)
         with self.lock:
-            self.kg, self.rows, self.idx_img, self.idx_txt, self.bm25 = kg, rows, idx_img, idx_txt, bm25
+            self.kg, self.rows, self.idx_img, self.idx_txt_by, self.bm25 = kg, rows, idx_img, idx_txt, bm25
             self.n_user_added = len(extra)
             self._overlay_sig = sig
         return True
@@ -136,14 +176,45 @@ class Recommender:
         self.model.eval()
         self.tok = open_clip.get_tokenizer("xlm-roberta-base-ViT-B-32")
         self.pad = self.tok.tokenizer.pad_token_id
+        # model fine-tune: bản sao riêng của layer FT_START..11 + proj, nạp trọng số từ best.pt
+        import copy
+        t = self.model.text
+        self._heads = {}
+        for m in self.text_models:
+            run = TEXT_MODELS[m]["run"]
+            if run is None:
+                continue
+            ck = torch.load(os.path.join(self.root, "data", "finetune", "runs", run, "best.pt"), weights_only=False)
+            assert ck["first_train"] == FT_START, (run, ck["first_train"])
+            layers = copy.deepcopy(t.transformer.encoder.layer[FT_START:]); proj = copy.deepcopy(t.proj)
+            pre = "transformer.encoder.layer."
+            ls = {f"{int(k[len(pre):].split('.')[0]) - FT_START}.{k[len(pre):].split('.', 1)[1]}": v
+                  for k, v in ck["state"].items() if k.startswith(pre)}
+            layers.load_state_dict(ls, strict=True)
+            proj.load_state_dict({k[5:]: v for k, v in ck["state"].items() if k.startswith("proj.")}, strict=True)
+            self._heads[m] = (layers.eval(), proj.eval())
 
     # ---- mã hoá ----
-    def encode_text(self, text):
+    def encode_text(self, text, text_model=None):
+        """Vector chữ theo model chữ đã chọn. 8 layer đầu dùng chung; model fine-tune chỉ khác 4 layer cuối + proj."""
         import torch.nn.functional as F
+        m = self.model_key(text_model)
         with self.torch.inference_mode():
             ids = self.tok([text])
             ids = ids[:, : int((ids != self.pad).sum(1).max())]  # bỏ đệm, kết quả không đổi
-            return F.normalize(self.model.encode_text(ids), dim=-1).numpy()[0].astype(np.float32)
+            if m not in self._heads:
+                return F.normalize(self.model.encode_text(ids), dim=-1).numpy()[0].astype(np.float32)
+            t = self.model.text; tr = t.transformer
+            am = (ids != self.pad).long()
+            h = tr.embeddings(input_ids=ids)
+            mask = tr._create_attention_masks(attention_mask=am, encoder_attention_mask=None, embedding_output=h,
+                                              encoder_hidden_states=None, past_key_values=None)
+            mask = mask[0] if isinstance(mask, tuple) else mask
+            layers, proj = self._heads[m]
+            for layer in list(tr.encoder.layer[:FT_START]) + list(layers):
+                h = layer(h, attention_mask=mask); h = h[0] if isinstance(h, tuple) else h
+            pooled = (h * am.unsqueeze(-1)).sum(1) / am.sum(1, keepdim=True)  # = MeanPooler của open_clip
+            return F.normalize(proj(pooled), dim=-1).numpy()[0].astype(np.float32)
 
     def encode_image(self, pil_image):
         import torch.nn.functional as F
@@ -154,11 +225,13 @@ class Recommender:
     # ---- truy xuất ----
     def retrieve_vectors(self, text_vec=None, image_vec=None, n=50, weights=None,
                          lam=None, mu=None, exclude=(), consensus_top=20, protect=None, compose=None, text=None,
-                         exact_code=True, spec_rerank=True, exact_image=True):
+                         exact_code=True, spec_rerank=True, exact_image=True, text_model=None):
         """Hợp nhất xếp hạng (RRF) từ các cặp truy vấn-chỉ mục, rồi điều chỉnh bằng độ đồng thuận danh mục (KG).
         protect: số kết quả đầu (theo xếp hạng hợp nhất) được giữ nguyên vị trí, không để KG đẩy xuống.
         compose: khi có cả ảnh và chữ, vector truy vấn = chuẩn hoá(ảnh + compose×chữ) trong không gian chung.
+        text_model: model chữ đã dùng để mã hoá text_vec (chọn index chữ tương ứng).
         Trả về danh sách [(idx, điểm)] giảm dần."""
+        idx_txt = self.idx_txt_by[self.model_key(text_model)]
         w = {**DEFAULT_WEIGHTS, **(weights or {})}
         if w["bm25"] == "auto":  # trọng số thích ứng theo loại truy vấn
             w["bm25"] = bm25_auto_weight(text)
@@ -172,11 +245,11 @@ class Recommender:
         if text_vec is not None and image_vec is not None:
             c = image_vec + compose * text_vec
             c = (c / np.linalg.norm(c)).astype(np.float32)
-            jobs += [("c2i", self.idx_img, c), ("c2t", self.idx_txt, c)]
+            jobs += [("c2i", self.idx_img, c), ("c2t", idx_txt, c)]
         elif text_vec is not None:
-            jobs += [("t2i", self.idx_img, text_vec), ("t2t", self.idx_txt, text_vec)]
+            jobs += [("t2i", self.idx_img, text_vec), ("t2t", idx_txt, text_vec)]
         elif image_vec is not None:
-            jobs += [("i2i", self.idx_img, image_vec), ("i2t", self.idx_txt, image_vec)]
+            jobs += [("i2i", self.idx_img, image_vec), ("i2t", idx_txt, image_vec)]
         if not jobs:
             raise ValueError("cần ít nhất một trong text hoặc ảnh")
         score = {}
@@ -302,7 +375,8 @@ class Recommender:
     def photo_check(self, image_vec):
         """Xác suất (zero-shot) ảnh là ảnh sản phẩm, so với các loại ảnh rác thường gặp (meme, chụp màn hình...)."""
         if not hasattr(self, "_photo_txt"):
-            self._photo_txt = np.stack([self.encode_text(p) for p in PHOTO_PROMPTS_PRODUCT + PHOTO_PROMPTS_JUNK])
+            # luôn dùng model GỐC: ngưỡng PHOTO_T được chỉnh trên model gốc với prompt tiếng Anh
+            self._photo_txt = np.stack([self.encode_text(p, "goc") for p in PHOTO_PROMPTS_PRODUCT + PHOTO_PROMPTS_JUNK])
         logits = 100.0 * (self._photo_txt @ image_vec)  # 100 = nhiệt độ chuẩn của CLIP
         p = np.exp(logits - logits.max()); p /= p.sum()
         n = len(PHOTO_PROMPTS_PRODUCT)
@@ -340,16 +414,23 @@ class Recommender:
         return {"is_novel": top1 < t, "top1": round(top1, 3), "threshold": t}
 
     # ---- gợi ý + câu giải thích theo mẫu ----
-    def recommend(self, text=None, image=None, k=5, check=True, **kw):
-        tv = self.encode_text(text) if text and text.strip() else None   # mã hoá ở ngoài khoá (phần tốn CPU nhất)
+    def recommend(self, text=None, image=None, k=5, check=True, text_model=None, **kw):
+        kw["text_model"] = self.model_key(text_model)
+        tv = self.encode_text(text, kw["text_model"]) if text and text.strip() else None   # mã hoá ở ngoài khoá (phần tốn CPU nhất)
         iv = self.encode_image(image) if image is not None else None
+        if check and tv is not None and iv is not None and kw["text_model"] != "goc":
+            kw["_gate_vec"] = self.encode_text(text, "goc")
         with self.lock:
             return self._recommend(text, tv, iv, k, check, **kw)
 
     def _recommend(self, text, tv, iv, k, check, **kw):
         image = iv  # chỉ dùng để biết có ảnh hay không
         if check and tv is not None and iv is not None:
-            c = self.check_consistency(tv, iv, exclude=kw.get("exclude", [None])[0] if kw.get("exclude") else None)
+            # Cổng kiểm tra mâu thuẫn LUÔN dùng vector chữ của model gốc (ngưỡng 0.7 chỉnh trên model gốc, GĐ 5).
+            # Với model fine-tune: ở 0.7 từ chối nhầm chữ chỉ-thuộc-tính 9.5% (gốc 5.0%); nâng lên 0.8 thì bỏ lọt
+            # cả ca rõ ràng (ảnh ghế + "nồi cơm điện"). Xem reports/v3_conflict_conf.json.
+            gate = tv if kw["text_model"] == "goc" else kw.pop("_gate_vec")
+            c = self.check_consistency(gate, iv, exclude=kw.get("exclude", [None])[0] if kw.get("exclude") else None)
             if c["conflict"]:
                 return {"rejected": True, "summary": (
                     f"Ảnh và mô tả có vẻ nói về hai loại sản phẩm khác nhau: ảnh giống nhóm «{c['image_group']}», "

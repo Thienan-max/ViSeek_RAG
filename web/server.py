@@ -5,7 +5,10 @@ không có logic tìm kiếm riêng ở đây.
     cd web/frontend && npm install && npm run build      # dựng giao diện một lần (ra web/frontend/dist)
     python -X utf8 web/server.py                          # -> http://127.0.0.1:8000
 
-Biến môi trường: PORT (mặc định 8000), HOST (mặc định 127.0.0.1), ADVISOR_FREE (1 = cho câu tư vấn tự do; mặc định 1).
+Biến môi trường: PORT (mặc định 8000), HOST (mặc định 127.0.0.1), ADVISOR_FREE (1 = cho câu tư vấn tự do; mặc định 1),
+VISEEK_TEXT_MODEL (model chữ mặc định: ft | ft_kg | goc; mặc định ft).
+
+v3: chọn model chữ cho từng truy vấn (tham số `model`); danh sách + số đo ở /api/models.
 """
 import io, json, os, re, sys, time
 
@@ -17,7 +20,7 @@ from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
-from recommender import Recommender, product_url, vnd  # noqa: E402
+from recommender import TEXT_MODELS, Recommender, product_url, vnd  # noqa: E402
 import advisor  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -31,7 +34,7 @@ DIST = os.path.join(ROOT, "web", "frontend", "dist")
 
 print("Đang nạp model và chỉ mục...", flush=True)
 REC = Recommender()
-print(f"Sẵn sàng: {len(REC.rows):,} sản phẩm", flush=True)
+print(f"Sẵn sàng: {len(REC.rows):,} sản phẩm; model chữ: {REC.text_models} (mặc định {REC.default_model})", flush=True)
 app = FastAPI(title="ViSeek API", docs_url="/api/docs", openapi_url="/api/openapi.json")
 
 
@@ -71,7 +74,23 @@ def read_image(upload):
 @app.get("/api/health")
 def health():
     return {"ok": True, "products": len(REC.rows), "user_added": REC.n_user_added, "llm": advisor.LLM_MODEL,
-            "advisor_free": ADVISOR_FREE}
+            "advisor_free": ADVISOR_FREE, "text_models": REC.text_models, "default_model": REC.default_model}
+
+
+def _test_metrics(run):
+    """Số đo trên tập test fine-tune (reports/ft/<run>.json), để giao diện hiển thị khi chọn model."""
+    try:
+        x = json.load(open(os.path.join(ROOT, "reports", "ft", f"{run or 'zero_shot'}.json"), encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return {"r1": round(x["t2i_test_orig"]["R@1"], 2), "r1_noacc": round(x["t2i_test_noacc"]["R@1"], 2),
+            "r10_full": round(x["t2i_full_orig"]["R@10"], 2), "n_test": x["n_test"]}
+
+
+@app.get("/api/models")
+def models():
+    return [{"id": m, "label": TEXT_MODELS[m]["label"], "desc": TEXT_MODELS[m]["desc"], "run": TEXT_MODELS[m]["run"],
+             "default": m == REC.default_model, "metrics": _test_metrics(TEXT_MODELS[m]["run"])} for m in REC.text_models]
 
 
 _CATS = None
@@ -92,20 +111,21 @@ def categories():
 
 
 @app.post("/api/search")
-def search(text: str = Form(""), k: int = Form(12), image: UploadFile | None = File(None)):
+def search(text: str = Form(""), k: int = Form(12), model: str = Form(""), image: UploadFile | None = File(None)):
     text = " ".join(text.split())[:MAX_TEXT]
     img = read_image(image)
     if not text and img is None:
         raise HTTPException(400, "Hãy nhập mô tả hoặc tải ảnh lên.")
     REC.sync_overlay()
     t = time.perf_counter()
-    res = REC.recommend(text or None, img, k=max(1, min(int(k), 24)))
+    m = REC.model_key(model or None)
+    res = REC.recommend(text or None, img, k=max(1, min(int(k), 24)), text_model=m)
     ms = round((time.perf_counter() - t) * 1000)
     if res.get("rejected"):
-        return {"rejected": True, "summary": res["summary"], "ms": ms}
+        return {"rejected": True, "summary": res["summary"], "ms": ms, "model": m}
     items = [card(it["idx"], {"labels": it["labels"], "reasons": it["reasons"]}) for it in res["items"]]
     return {"summary": res["summary"], "items": items, "related": [card(r["idx"], {"why": r["why"]}) for r in res["related"]],
-            "novelty": res.get("novelty"), "photo": res.get("photo"), "ms": ms}
+            "novelty": res.get("novelty"), "photo": res.get("photo"), "ms": ms, "model": m}
 
 
 @app.get("/api/product/{idx}")
@@ -127,9 +147,9 @@ def product(idx: int):
 
 
 @app.get("/api/advise/examples")
-def advise_examples():
-    cache = advisor.load_cache()
-    return [{"query": q, "cached": advisor._key(q) in cache} for q in advisor.EXAMPLES]
+def advise_examples(model: str = ""):
+    cache, m = advisor.load_cache(), REC.model_key(model or None)
+    return [{"query": q, "cached": advisor._key(q, m) in cache} for q in advisor.EXAMPLES]
 
 
 def _pick_json(p):
@@ -138,17 +158,18 @@ def _pick_json(p):
 
 
 @app.get("/api/advise")
-def advise(q: str):
+def advise(q: str, model: str = ""):
     """Server-Sent Events: mỗi sự kiện là một dòng `data: {...}`; giao diện cập nhật dần (hiểu ý -> tìm -> viết)."""
     q = " ".join(q.split())[:MAX_TEXT]
     if len(q) < 3:
         raise HTTPException(400, "Hãy mô tả nhu cầu của bạn.")
-    if not ADVISOR_FREE and advisor._key(q) not in advisor.load_cache():
+    m = REC.model_key(model or None)
+    if not ADVISOR_FREE and advisor._key(q, m) not in advisor.load_cache():
         raise HTTPException(403, "Bản dùng thử chỉ chạy các câu hỏi mẫu.")
     REC.sync_overlay()
 
     def events():
-        for ev in advisor.advise(REC, q):
+        for ev in advisor.advise(REC, q, text_model=m):
             ev = dict(ev)
             if "picks" in ev:
                 ev["picks"] = [_pick_json(p) for p in ev["picks"]]

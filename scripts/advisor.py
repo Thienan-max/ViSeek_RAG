@@ -6,7 +6,7 @@ LLM: Gemma 4 E2B chạy trong LM Studio (API kiểu OpenAI, mặc định http:/
 LLM_URL, LLM_MODEL. Số đo chọn model: HANDOFF.md mục 6b (E2B: planner ~7 s, writer ~22 token/s trên CPU laptop).
 
     python -X utf8 scripts/advisor.py "chuẩn bị đi cắm trại 2 ngày 1 đêm"   # chạy thử một câu
-    python -X utf8 scripts/advisor.py --warm                                 # chạy sẵn các câu mẫu, lưu cache
+    python -X utf8 scripts/advisor.py --warm                                 # chạy sẵn các câu mẫu cho MỌI model chữ, lưu cache
 """
 import json, os, re, shutil, subprocess, sys, threading, time, urllib.error, urllib.request
 
@@ -167,16 +167,16 @@ def head_tokens(query):
 
 
 # ---- tìm từng món ----
-def retrieve(rec, items, budget=None, pool=30):
+def retrieve(rec, items, budget=None, pool=30, text_model=None):
     """Mỗi món lấy 1 sản phẩm: đúng ngân sách; ưu tiên khác danh mục lá với các món đã chọn nếu top-5 có lựa chọn.
     weak=True khi danh từ chính của truy vấn (head_tokens) không có trong tên sản phẩm lẫn tên danh mục:
     coi như kho chưa có món đúng ("sách dạy nấu ăn" -> bộ dụng cụ bếp; "búp bê" -> váy yếm)."""
     picks, used_leaf, used_idx = [], set(), set()
     t = time.perf_counter()
     for x in items:
-        tv = rec.encode_text(x["truy_van"])
+        tv = rec.encode_text(x["truy_van"], text_model)
         with rec.lock:
-            ranked = rec.retrieve_vectors(tv, None, n=pool, text=x["truy_van"])
+            ranked = rec.retrieve_vectors(tv, None, n=pool, text=x["truy_van"], text_model=text_model)
             cand = [j for j, _ in ranked if j not in used_idx and (budget is None or 0 < rec.rows[j]["price"] <= budget)]
             if not cand:
                 picks.append({**x, "item": None, "weak": True}); continue
@@ -199,8 +199,10 @@ EXAMPLES = ["Mình sắp đi chỗ lạnh cỡ 3 4 5 độ C, mình nên chuẩn
 _busy = threading.Lock()
 
 
-def _key(q):
-    return " ".join(strip_accents(q).split())
+def _key(q, text_model=None):
+    """Khoá cache theo câu hỏi + model chữ (món được chọn phụ thuộc model). Model gốc giữ khoá cũ (cache có từ trước v3)."""
+    k = " ".join(strip_accents(q).split())
+    return k if text_model in (None, "goc") else f"{text_model}::{k}"
 
 
 def load_cache():
@@ -210,15 +212,16 @@ def load_cache():
         return {}
 
 
-def advise(rec, query, use_cache=True):
+def advise(rec, query, use_cache=True, text_model=None):
     """Generator: phát ra các sự kiện {'stage': ...} để giao diện cập nhật dần.
     stage: smalltalk | busy | cached | plan | picks | text (từng mảnh) | done | error."""
     if is_smalltalk(query):
         yield {"stage": "smalltalk", "message": SMALLTALK_REPLY, "suggestions": EXAMPLES[:3]}
         return
+    text_model = rec.model_key(text_model)
     cache = load_cache() if use_cache else {}
-    if _key(query) in cache:
-        yield {"stage": "cached", **cache[_key(query)]}
+    if _key(query, text_model) in cache:
+        yield {"stage": "cached", **cache[_key(query, text_model)]}
         return
     if not _busy.acquire(blocking=False):  # máy chỉ gánh một câu tư vấn mỗi lúc
         yield {"stage": "busy"}
@@ -237,7 +240,7 @@ def advise(rec, query, use_cache=True):
             return
         budget = parse_budget(query)
         yield {"stage": "plan", **p, "budget": budget}
-        picks, retr_s = retrieve(rec, p["items"], budget)
+        picks, retr_s = retrieve(rec, p["items"], budget, text_model=text_model)
         yield {"stage": "picks", "picks": picks, "retrieval_s": retr_s}
         text, tw = "", time.perf_counter()
         try:
@@ -246,7 +249,7 @@ def advise(rec, query, use_cache=True):
                 yield {"stage": "text", "text": text}
         except Exception as e:
             text += f"\n\n(Không viết được lời tư vấn: {type(e).__name__}.)"
-        result = {"query": query, "items": p["items"], "hoi_tiep": p["hoi_tiep"], "budget": budget, "picks": picks,
+        result = {"query": query, "text_model": text_model, "items": p["items"], "hoi_tiep": p["hoi_tiep"], "budget": budget, "picks": picks,
                   "text": text.strip(), "timing": {"planner_s": p["planner_s"], "retrieval_s": retr_s,
                                                     "writer_s": round(time.perf_counter() - tw, 2),
                                                     "total_s": round(time.perf_counter() - t0, 2)}}
@@ -257,7 +260,7 @@ def advise(rec, query, use_cache=True):
 
 def save_to_cache(result):
     cache = load_cache()
-    cache[_key(result["query"])] = {k: result[k] for k in ("query", "items", "hoi_tiep", "budget", "picks", "text", "timing")}
+    cache[_key(result["query"], result.get("text_model"))] = {k: result[k] for k in ("query", "text_model", "items", "hoi_tiep", "budget", "picks", "text", "timing")}
     os.makedirs(os.path.dirname(CACHE_PATH), exist_ok=True)
     tmp = CACHE_PATH + ".tmp"
     json.dump(cache, open(tmp, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
@@ -269,10 +272,13 @@ if __name__ == "__main__":
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     from recommender import Recommender
     rec = Recommender()
-    queries = EXAMPLES if sys.argv[1:] == ["--warm"] else [" ".join(sys.argv[1:])]
-    for q in queries:
+    warm = sys.argv[1:] == ["--warm"]
+    queries = EXAMPLES if warm else [" ".join(sys.argv[1:])]
+    jobs = [(q, m) for m in (rec.text_models if warm else [rec.default_model]) for q in queries]
+    for q, m in jobs:
         last = None
-        for ev in advise(rec, q, use_cache=False):
+        print(f"\n[model chữ: {m}]")
+        for ev in advise(rec, q, use_cache=False, text_model=m):
             last = ev
             if ev["stage"] == "plan":
                 print(f"\n### {q}\n[plan {ev['planner_s']} s] {[x['truy_van'] for x in ev['items']]} | ngân sách {ev['budget']}")
@@ -284,5 +290,5 @@ if __name__ == "__main__":
                 print("LỖI:", ev["message"])
         if last and last["stage"] == "done":
             print(f"[thời gian] {last['timing']}\n{last['text']}\nhỏi tiếp: {last['hoi_tiep']}")
-            if sys.argv[1:] == ["--warm"]:
+            if warm:
                 save_to_cache(last)
