@@ -5,9 +5,8 @@ Tìm và tư vấn sản phẩm bằng **câu tiếng Việt và/hoặc ảnh** 
 Phần Deep Learning chính là **tinh chỉnh nhánh chữ của CLIP đa ngôn ngữ (LAION XLM-RoBERTa ViT-B/32) theo kiểu LiT**: khoá nhánh ảnh, chỉ huấn luyện phần trên của bộ mã hoá chữ. Kết hợp thêm truy xuất lai (vector + BM25), đồ thị tri thức sản phẩm và một LLM cục bộ nhỏ để viết lời tư vấn.
 
 > Đồ án môn Deep Learning cho Khoa học Dữ liệu, Trường ĐH Công nghệ Thông tin (UIT), ĐHQG-HCM.
-> Báo cáo đầy đủ (IEEEtran): [`report/main.pdf`](report/main.pdf).
 
-<img src="report/figures/demo_ket_qua.jpg" alt="Một kết quả gợi ý kèm lý do lấy từ đồ thị tri thức" width="560">
+<img src="assets/demo_ket_qua.jpg" alt="Một kết quả gợi ý kèm lý do lấy từ đồ thị tri thức" width="560">
 
 ## Kết quả chính
 
@@ -116,7 +115,7 @@ python -X utf8 web/server.py        # nạp khoảng 1 phút -> http://127.0.0.1
 
 ## Tài liệu tham khảo chính
 
-LiT (Zhai và cộng sự, CVPR 2022) · CLIP (Radford và cộng sự, ICML 2021) · LAION-5B (Schuhmann và cộng sự, NeurIPS 2022) · XLM-R (Conneau và cộng sự, ACL 2020) · OpenCLIP · FAISS · RRF (Cormack và cộng sự, SIGIR 2009). Danh sách đầy đủ ở [`report/references.bib`](report/references.bib).
+LiT (Zhai và cộng sự, CVPR 2022) · CLIP (Radford và cộng sự, ICML 2021) · LAION-5B (Schuhmann và cộng sự, NeurIPS 2022) · XLM-R (Conneau và cộng sự, ACL 2020) · OpenCLIP · FAISS · RRF (Cormack và cộng sự, SIGIR 2009) · BM25 (Robertson và Zaragoza, 2009) · FashionKLIP (Wang và cộng sự, ACL 2023).
 
 ## Tác giả
 

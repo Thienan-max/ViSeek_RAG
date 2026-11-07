@@ -2,14 +2,6 @@
 data/
 vector_store/
 snapshots/
-# Sản phẩm phụ khi biên dịch LaTeX
-report/*.aux
-report/*.log
-report/*.out
-report/*.blg
-report/*.synctex.gz
-report/*.fls
-report/*.fdb_latexmk
 # Python
 __pycache__/
 *.pyc
@@ -18,3 +10,5 @@ __pycache__/
 web/frontend/node_modules/
 web/frontend/dist/
 .gradio/
+# Báo cáo môn học: chỉ giữ trên máy
+report/
