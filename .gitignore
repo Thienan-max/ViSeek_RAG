@@ -12,3 +12,4 @@ web/frontend/dist/
 .gradio/
 # Báo cáo môn học: chỉ giữ trên máy
 report/
+latex_mau.txt
