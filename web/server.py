@@ -6,7 +6,7 @@ không có logic tìm kiếm riêng ở đây.
     python -X utf8 web/server.py                          # -> http://127.0.0.1:8000
 
 Biến môi trường: PORT (mặc định 8000), HOST (mặc định 127.0.0.1), ADVISOR_FREE (1 = cho câu tư vấn tự do; mặc định 1),
-VISEEK_TEXT_MODEL (model chữ mặc định: ft | ft_kg | goc; mặc định ft),
+VISEEK_TEXT_MODEL (model chữ mặc định: siglip2_ft | ft | ft_kg | goc; mặc định siglip2_ft),
 VISEEK_DATA_ROOT (thư mục chứa data/ và vector_store/ để đọc; mặc định là thư mục dự án).
 Cache lời tư vấn luôn ghi vào data/cache/ của thư mục dự án này, không ghi vào VISEEK_DATA_ROOT.
 
