@@ -38,7 +38,16 @@ function Answer({ a, onAsk, onOpen }) {
   );
   return (
     <div className="space-y-5">
-      {!a.items && <Thinking label="Đang hiểu nhu cầu của bạn… (khoảng 8–10 giây trên CPU)" />}
+      {!a.items && !a.focus && <Thinking label="Đang hiểu nhu cầu của bạn… (khoảng 8–10 giây trên CPU)" />}
+      {a.focus && ( // câu hỏi tiếp về món đã gợi ý ở lượt trước
+        <div className="space-y-2">
+          <p className="text-sm text-ink-soft">Bạn đang hỏi về:</p>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            {a.focus.map((p) => <ProductCard key={p.idx} p={p} compact onOpen={onOpen} />)}
+          </div>
+        </div>
+      )}
+      {a.focus && !a.text && !a.done && <Thinking label="Đang trả lời…" />}
       {a.items && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-ink-soft">Mình hiểu bạn cần:</span>
@@ -49,9 +58,12 @@ function Answer({ a, onAsk, onOpen }) {
       {a.items && !a.picks && <Thinking label="Đang tìm từng món trong kho…" />}
       {a.picks && (
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          {a.picks.map((pk) => (
-            <div key={pk.truy_van} className="flex flex-col gap-2">
-              <p className="text-xs font-semibold uppercase tracking-wider text-ink-soft">{cap(pk.truy_van)}</p>
+          {a.picks.map((pk, i) => (
+            <div key={`${i}-${pk.item?.idx ?? pk.truy_van}`} className="flex flex-col gap-2">
+              {/* nhiều mẫu cùng một món: chỉ ghi tên món ở thẻ đầu, các thẻ sau giữ chỗ cho thẳng hàng */}
+              <p className="text-xs font-semibold uppercase tracking-wider text-ink-soft">
+                {i > 0 && a.picks[i - 1].truy_van === pk.truy_van ? " " : cap(pk.truy_van)}
+              </p>
               {pk.weak && <span className="w-fit rounded-full bg-clay-soft px-2 py-0.5 text-[11px] font-medium text-[#7a4a22]">kho chưa có món đúng · món gần nhất</span>}
               {pk.item ? <ProductCard p={pk.item} compact onOpen={onOpen} /> : <p className="text-xs text-ink-soft">Không tìm thấy món phù hợp.</p>}
             </div>
@@ -61,7 +73,7 @@ function Answer({ a, onAsk, onOpen }) {
       {a.picks && !a.text && !a.done && <Thinking label="Đang viết lời khuyên…" />}
       {a.text && (
         <div className="rounded-2xl border border-teal/15 bg-white px-5 py-4 text-[15px] leading-relaxed">
-          <p className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-teal"><Sparkles size={15} />Lời khuyên</p>
+          <p className="mb-1 flex items-center gap-1.5 text-sm font-semibold text-teal"><Sparkles size={15} />{a.focus ? "Trả lời" : "Lời khuyên"}</p>
           <Rich text={a.text} />
         </div>
       )}
@@ -101,19 +113,27 @@ export default function Advisor({ onOpen, initialQuery = "", model = "", models 
     if (q.length < 3 || busy) return;
     setInput(""); setBusy(true);
     const id = Date.now();
+    // Ngữ cảnh = lượt gần nhất có món hàng (gợi ý hoặc đang được hỏi). Chỉ một lượt: xem advisor.advise.
+    const ctx = [...msgs].reverse().find((m) => m.ctx)?.ctx || null;
     setMsgs((m) => [...m, { id, q, model, a: {} }]);
     const patch = (fn) => setMsgs((m) => m.map((x) => (x.id === id ? { ...x, a: fn(x.a) } : x)));
+    const setCtx = (c) => setMsgs((m) => m.map((x) => (x.id === id ? { ...x, ctx: c } : x)));
+    const ids = (picks) => (picks || []).filter((p) => p.item).map((p) => p.item.idx);
     try {
       await advise(q, (ev) => {
         if (ev.stage === "smalltalk") patch(() => ({ smalltalk: ev.message, suggestions: ev.suggestions }));
         else if (ev.stage === "busy") patch(() => ({ error: "Máy đang trả lời một câu tư vấn khác (máy chủ là một laptop chạy CPU). Thử lại sau ít giây, hoặc chọn một câu mẫu." }));
         else if (ev.stage === "error") patch(() => ({ error: ev.message }));
-        else if (ev.stage === "cached") patch(() => ({ ...ev, done: true, cached: true }));
+        else if (ev.stage === "cached") { patch(() => ({ ...ev, done: true, cached: true })); setCtx({ q, ids: ids(ev.picks) }); }
         else if (ev.stage === "plan") patch((a) => ({ ...a, items: ev.items, hoi_tiep: ev.hoi_tiep, budget: ev.budget }));
-        else if (ev.stage === "picks") patch((a) => ({ ...a, picks: ev.picks }));
+        else if (ev.stage === "picks") { patch((a) => ({ ...a, picks: ev.picks })); setCtx({ q, ids: ids(ev.picks) }); }
+        else if (ev.stage === "focus") { // giữ câu hỏi gốc của lượt trước, thu hẹp về các món đang được hỏi
+          patch((a) => ({ ...a, focus: ev.focus }));
+          setCtx({ q: ctx?.q || q, ids: ev.focus.map((p) => p.idx) });
+        }
         else if (ev.stage === "text") patch((a) => ({ ...a, text: ev.text }));
         else if (ev.stage === "done") patch((a) => ({ ...a, ...ev, done: true }));
-      }, undefined, model);
+      }, undefined, model, ctx);
     } catch (e) {
       patch(() => ({ error: e.message }));
     } finally {

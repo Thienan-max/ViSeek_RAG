@@ -6,7 +6,9 @@ không có logic tìm kiếm riêng ở đây.
     python -X utf8 web/server.py                          # -> http://127.0.0.1:8000
 
 Biến môi trường: PORT (mặc định 8000), HOST (mặc định 127.0.0.1), ADVISOR_FREE (1 = cho câu tư vấn tự do; mặc định 1),
-VISEEK_TEXT_MODEL (model chữ mặc định: ft | ft_kg | goc; mặc định ft).
+VISEEK_TEXT_MODEL (model chữ mặc định: ft | ft_kg | goc; mặc định ft),
+VISEEK_DATA_ROOT (thư mục chứa data/ và vector_store/ để đọc; mặc định là thư mục dự án).
+Cache lời tư vấn luôn ghi vào data/cache/ của thư mục dự án này, không ghi vào VISEEK_DATA_ROOT.
 
 v3: chọn model chữ cho từng truy vấn (tham số `model`); danh sách + số đo ở /api/models.
 """
@@ -22,13 +24,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "scripts"))
 from recommender import TEXT_MODELS, Recommender, product_url, vnd  # noqa: E402
 import advisor  # noqa: E402
+from kg import DATA_ROOT  # noqa: E402
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
 MAX_TEXT, MAX_SIDE, MAX_UPLOAD = 200, 1024, 10 * 1024 * 1024
 ADVISOR_FREE = os.environ.get("ADVISOR_FREE", "1") == "1"
-IMG_DIRS = [os.path.join(ROOT, "data", "images"), os.path.join(ROOT, "data", "user_added", "images")]
+IMG_DIRS = [os.path.join(DATA_ROOT, "data", "images"), os.path.join(DATA_ROOT, "data", "user_added", "images")]
 SAFE_FILE = re.compile(r"^[A-Za-z0-9_\-]{1,120}\.jpg$")  # chặn đường dẫn kiểu ../ khi phục vụ ảnh
 DIST = os.path.join(ROOT, "web", "frontend", "dist")
 
@@ -121,6 +124,7 @@ def search(text: str = Form(""), k: int = Form(12), model: str = Form(""), image
     m = REC.model_key(model or None)
     res = REC.recommend(text or None, img, k=max(1, min(int(k), 24)), text_model=m)
     ms = round((time.perf_counter() - t) * 1000)
+    m = res.get("text_model", m)  # có ảnh + model SigLIP 2 -> máy chủ chuyển sang LAION (xem recommender.recommend)
     if res.get("rejected"):
         return {"rejected": True, "summary": res["summary"], "ms": ms, "model": m}
     items = [card(it["idx"], {"labels": it["labels"], "reasons": it["reasons"]}) for it in res["items"]]
@@ -158,9 +162,12 @@ def _pick_json(p):
 
 
 @app.get("/api/advise")
-def advise(q: str, model: str = ""):
-    """Server-Sent Events: mỗi sự kiện là một dòng `data: {...}`; giao diện cập nhật dần (hiểu ý -> tìm -> viết)."""
+def advise(q: str, model: str = "", prev_q: str = "", prev_ids: str = ""):
+    """Server-Sent Events: mỗi sự kiện là một dòng `data: {...}`; giao diện cập nhật dần (hiểu ý -> tìm -> viết).
+    prev_q + prev_ids (chỉ số sản phẩm, cách nhau bởi dấu phẩy): lượt trước, để hiểu câu hỏi tiếp."""
     q = " ".join(q.split())[:MAX_TEXT]
+    prev_q = " ".join(prev_q.split())[:MAX_TEXT]
+    ids = [int(x) for x in prev_ids.split(",") if x.strip().isdigit()][:advisor.MAX_CTX]
     if len(q) < 3:
         raise HTTPException(400, "Hãy mô tả nhu cầu của bạn.")
     m = REC.model_key(model or None)
@@ -169,10 +176,12 @@ def advise(q: str, model: str = ""):
     REC.sync_overlay()
 
     def events():
-        for ev in advisor.advise(REC, q, text_model=m):
+        for ev in advisor.advise(REC, q, text_model=m, prev_q=prev_q, prev_ids=ids):
             ev = dict(ev)
             if "picks" in ev:
                 ev["picks"] = [_pick_json(p) for p in ev["picks"]]
+            if "ids" in ev:  # hỏi về món đã gợi ý: gửi thẻ của chính các món đó
+                ev["focus"] = [card(j) for j in ev.pop("ids")]
             ev.pop("query", None)
             yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
 

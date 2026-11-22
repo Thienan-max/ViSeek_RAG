@@ -21,6 +21,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--meta", default=os.path.join(ROOT, "data", "processed", "tiki_final.jsonl"))
 ap.add_argument("--images", default=os.path.join(ROOT, "data", "images"))
 ap.add_argument("--out", default=os.path.join(ROOT, "data", "kaggle_dataset.zip"))
+ap.add_argument("--extra", nargs="*", default=[], help="file thêm vào gốc zip, vd data/finetune/split.json (v4)")
 args = ap.parse_args()
 
 rows = [json.loads(l) for l in open(args.meta, encoding="utf-8") if l.strip()]
@@ -31,13 +32,16 @@ if missing:
 
 with zipfile.ZipFile(args.out, "w", compression=zipfile.ZIP_STORED) as zf:
     zf.write(args.meta, arcname="tiki_final.jsonl")
+    for p in args.extra:
+        zf.write(p, arcname=os.path.basename(p))
     for n in tqdm(names, desc="Đóng gói", unit="ảnh"):
         zf.write(os.path.join(args.images, n), arcname=f"images/{n}")
 
 with zipfile.ZipFile(args.out) as zf:
     bad = zf.testzip()
     in_zip = {n[len("images/"):] for n in zf.namelist() if n.startswith("images/")}
-ok = bad is None and in_zip == set(names) and len(in_zip) == len(rows)
+    extra_ok = all(os.path.basename(p) in zf.namelist() for p in args.extra)
+ok = bad is None and in_zip == set(names) and len(in_zip) == len(rows) and extra_ok
 print(f"{args.out}: {os.path.getsize(args.out) / 2**20:.1f} MB | ảnh {len(in_zip):,}/{len(rows):,} | "
       f"{'OK, tên file khớp 100% với metadata' if ok else 'KHÔNG KHỚP, kiểm tra lại'}")
 sys.exit(0 if ok else 1)

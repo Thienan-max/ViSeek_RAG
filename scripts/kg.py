@@ -15,6 +15,10 @@ import json, os, sys
 from collections import defaultdict
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# Gốc dữ liệu CHỈ ĐỌC (data/processed, data/kg, data/images, data/finetune, vector_store) khi phục vụ.
+# Mặc định = thư mục dự án; đặt VISEEK_DATA_ROOT để dùng chung dữ liệu với một bản sao khác của dự án.
+# Các script dựng dữ liệu (kg.py main, build_index...) vẫn ghi vào ROOT.
+DATA_ROOT = os.path.abspath(os.environ.get("VISEEK_DATA_ROOT") or ROOT)
 VIRTUAL_ROOTS = {"1", "2"}  # "1" không tồn tại trên API, "2" là "Root"
 
 
@@ -92,11 +96,11 @@ class KnowledgeGraph:
         }
 
 
-def load_categories(root=ROOT):
+def load_categories(root=DATA_ROOT):
     return json.load(open(os.path.join(root, "data", "kg", "categories.json"), encoding="utf-8"))
 
 
-def load(root=ROOT):
+def load(root=DATA_ROOT):
     rows = [json.loads(l) for l in open(os.path.join(root, "data", "processed", "tiki_final.jsonl"), encoding="utf-8") if l.strip()]
     return KnowledgeGraph(rows, load_categories(root))
 

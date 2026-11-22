@@ -15,7 +15,7 @@ import kg as kgmod
 from bm25 import BM25Index
 from query_parse import model_codes, parse_specs, specs_match
 
-ROOT = kgmod.ROOT
+ROOT = kgmod.DATA_ROOT  # dữ liệu chỉ đọc; xem VISEEK_DATA_ROOT trong kg.py
 # Tham số theo reports/phase4_tuning.json. Hợp nhất cả hai chỉ mục tốt hơn dùng một. lam=2, mu=1 là mức vừa phải:
 # lam=4 cho điểm cao hơn ~1.6 điểm nhưng dễ dồn mọi kết quả vào một danh mục khi truy vấn mơ hồ.
 DEFAULT_WEIGHTS = {"t2i": 1.0, "t2t": 1.0, "i2i": 1.0, "i2t": 1.0, "c2i": 1.0, "c2t": 1.0, "bm25": "auto"}  # bm25 thích ứng, xem bm25_auto_weight và reports/phase6_hybrid*.json
@@ -70,20 +70,47 @@ JUNK_VI = dict(zip(PHOTO_PROMPTS_JUNK, ["ảnh chế có chữ (meme)", "ảnh c
 # ---- các model chữ (nhánh ảnh và index ảnh dùng chung) ----
 # Fine-tune kiểu LiT: chỉ 4 layer cuối XLM-R + proj khác nhau giữa các model (reports/ft_report.md).
 # Thứ tự = thứ tự hiển thị trên giao diện. "run" = thư mục trong data/finetune/runs/ (None = model gốc).
+# "space": không gian vector. Model "siglip2" có index ảnh + chữ riêng (768 chiều) và CHỈ dùng cho truy vấn chữ:
+# tìm bằng ảnh, kiểm tra ảnh lạ / ảnh rác / ảnh-chữ mâu thuẫn đều chỉnh ngưỡng trên LAION nên vẫn chạy bằng LAION.
 TEXT_MODELS = {
-    "ft": {"label": "Fine-tune", "run": "gallery_l4",
+    "siglip2_ft": {"label": "SigLIP 2 · FT", "run": "siglip2_s0", "space": "siglip2",
+                   "desc": "SigLIP 2 ViT-B/16 fine-tune kiểu LiT (4 block cuối nhánh chữ), negative = toàn bộ 50k ảnh "
+                           "train, seed 0. Chỉ dùng cho tìm bằng chữ; tìm bằng ảnh dùng LAION Fine-tune"},
+    "ft": {"label": "LAION · FT", "run": "gallery_l4",
            "desc": "Fine-tune 4 layer cuối nhánh chữ trên 50k sản phẩm Tiki, negative = toàn bộ 50k ảnh train"},
-    "ft_kg": {"label": "Fine-tune + KG", "run": "kg_l4",
+    "ft_kg": {"label": "LAION · FT + KG", "run": "kg_l4",
               "desc": "Fine-tune như trên nhưng negative trong lô, nửa số lô dựng theo danh mục lá của KG (hard negative)"},
-    "goc": {"label": "Gốc", "run": None,
+    "goc": {"label": "LAION · Gốc", "run": None,
             "desc": "LAION XLM-R ViT-B/32 zero-shot, chưa fine-tune"},
 }
-DEFAULT_TEXT_MODEL = os.environ.get("VISEEK_TEXT_MODEL", "ft")  # biến môi trường để chạy lại các script đánh giá theo model
+# Mặc định SigLIP 2 · FT: toàn pipeline tên SP test hit@1 95.5 so với 89.0 (LAION · FT), danh mục P@10 56.7 so với 55.4
+# (reports/app_models_siglip2_ft_ft.json). Thiếu file SigLIP 2 thì tự về model LAION đầu tiên.
+DEFAULT_TEXT_MODEL = os.environ.get("VISEEK_TEXT_MODEL", "siglip2_ft")  # biến môi trường để chạy lại các script đánh giá theo model
 FT_START = 8   # layer đầu tiên được fine-tune (0-index); 0..7 dùng chung
 
 
-def txt_index_path(store, run):
+def space_of(m):
+    return TEXT_MODELS[m].get("space", "laion")
+
+
+# index + checkpoint SigLIP 2 nằm trong thư mục dự án (kgmod.ROOT), không phải VISEEK_DATA_ROOT:
+# dựng bằng scripts/v4_build_siglip2_index.py
+SIGLIP_STORE = os.path.join(kgmod.ROOT, "vector_store")
+
+
+def txt_index_path(store, run, space="laion"):
+    if space == "siglip2":
+        return os.path.join(SIGLIP_STORE, f"siglip2_txt_flat_{run.split('_')[1]}.index")
     return os.path.join(store, "laion_xlmr_txt_flat.index" if run is None else f"laion_xlmr_txt_flat_{run}.index")
+
+
+def model_files_ok(store, m):
+    run, sp = TEXT_MODELS[m]["run"], space_of(m)
+    ok = os.path.exists(txt_index_path(store, run, sp))
+    if sp == "siglip2":
+        ok = ok and os.path.exists(os.path.join(SIGLIP_STORE, "siglip2_img_flat.index")) and \
+             os.path.exists(os.path.join(kgmod.ROOT, "data", "v4", "ft", run, "top.pt"))
+    return ok
 
 
 class Recommender:
@@ -99,12 +126,20 @@ class Recommender:
         self._base_img = _load_index(os.path.join(store, "laion_xlmr_img_flat.index"))
         names = list(text_models or TEXT_MODELS)
         # model nào thiếu index/checkpoint thì bỏ qua (vd máy chưa chạy fine-tune) thay vì sập
-        self.text_models = [m for m in names if os.path.exists(txt_index_path(store, TEXT_MODELS[m]["run"]))]
-        assert self.text_models, "không có index chữ nào"
-        self.default_model = DEFAULT_TEXT_MODEL if DEFAULT_TEXT_MODEL in self.text_models else self.text_models[0]
-        self._base_txt = {m: _load_index(txt_index_path(store, TEXT_MODELS[m]["run"])) for m in self.text_models}
+        self.text_models = [m for m in names if model_files_ok(store, m)]
+        assert any(space_of(m) == "laion" for m in self.text_models), "cần ít nhất một model LAION (tìm bằng ảnh)"
+        self.default_model = DEFAULT_TEXT_MODEL if DEFAULT_TEXT_MODEL in self.text_models else \
+            next(m for m in self.text_models if space_of(m) == "laion")
+        # model LAION dùng khi truy vấn có ảnh mà model đang chọn thuộc không gian khác
+        self.image_model = self.default_model if space_of(self.default_model) == "laion" else \
+            next(m for m in self.text_models if space_of(m) == "laion")
+        self._base_txt = {m: _load_index(txt_index_path(store, TEXT_MODELS[m]["run"], space_of(m))) for m in self.text_models}
+        self._base_img_by = {"laion": self._base_img}
+        if any(space_of(m) == "siglip2" for m in self.text_models):
+            self._base_img_by["siglip2"] = _load_index(os.path.join(SIGLIP_STORE, "siglip2_img_flat.index"))
         for m, ix in self._base_txt.items():
-            assert self._base_img.ntotal == len(self._base_rows) == ix.ntotal, f"index ({m}) và metadata không khớp"
+            assert self._base_img_by[space_of(m)].ntotal == len(self._base_rows) == ix.ntotal, \
+                f"index ({m}) và metadata không khớp"
         self.overlay_dir = os.path.join(root, "data", "user_added")
         self.lock = threading.RLock()
         self._overlay_sig = None
@@ -149,10 +184,16 @@ class Recommender:
             return False
         extra, img, txt = self._read_overlay()
         idx_img, idx_txt = self._base_img, dict(self._base_txt)
+        idx_img_by = dict(self._base_img_by)
         if extra:
             idx_img = faiss.clone_index(self._base_img)
             idx_img.add(np.ascontiguousarray(img, dtype=np.float32))
+            idx_img_by["laion"] = idx_img
+            # SigLIP 2: ảnh lớp phủ chỉ có vector LAION (app không nạp nhánh ảnh SigLIP 2) -> index ảnh SigLIP 2 giữ
+            # nguyên; sản phẩm lớp phủ vẫn tìm được qua index chữ (tên).
             for m in self.text_models:
+                if space_of(m) == "siglip2" and self.model is None:
+                    continue  # không có model để mã hoá tên: bỏ qua lớp phủ cho model này
                 # txt.npy được ghi bằng model gốc; model khác thì mã hoá lại tên (lớp phủ chỉ vài chục sản phẩm)
                 vec = txt if (TEXT_MODELS[m]["run"] is None or self.model is None) else \
                     np.stack([self.encode_text(r["name"], m) for r in extra])
@@ -163,6 +204,7 @@ class Recommender:
         bm25 = BM25Index([r["name"] + " " + r["brand_name"] for r in rows])  # tìm theo từ khoá (mã model, thông số)
         with self.lock:
             self.kg, self.rows, self.idx_img, self.idx_txt_by, self.bm25 = kg, rows, idx_img, idx_txt, bm25
+            self.idx_img_by = idx_img_by
             self.n_user_added = len(extra)
             self._overlay_sig = sig
         return True
@@ -179,9 +221,13 @@ class Recommender:
         # model fine-tune: bản sao riêng của layer FT_START..11 + proj, nạp trọng số từ best.pt
         import copy
         t = self.model.text
-        self._heads = {}
+        self._heads, self._siglip = {}, {}
         for m in self.text_models:
             run = TEXT_MODELS[m]["run"]
+            if space_of(m) == "siglip2":  # nhánh chữ SigLIP 2 riêng (~282M tham số, ~1,1 GB RAM)
+                from v4_build_siglip2_index import SiglipText
+                self._siglip[m] = SiglipText(os.path.join(kgmod.ROOT, "data", "v4", "ft", run, "top.pt"))
+                continue
             if run is None:
                 continue
             ck = torch.load(os.path.join(self.root, "data", "finetune", "runs", run, "best.pt"), weights_only=False)
@@ -199,6 +245,8 @@ class Recommender:
         """Vector chữ theo model chữ đã chọn. 8 layer đầu dùng chung; model fine-tune chỉ khác 4 layer cuối + proj."""
         import torch.nn.functional as F
         m = self.model_key(text_model)
+        if m in self._siglip:
+            return self._siglip[m].encode([text])[0]
         with self.torch.inference_mode():
             ids = self.tok([text])
             ids = ids[:, : int((ids != self.pad).sum(1).max())]  # bỏ đệm, kết quả không đổi
@@ -231,7 +279,9 @@ class Recommender:
         compose: khi có cả ảnh và chữ, vector truy vấn = chuẩn hoá(ảnh + compose×chữ) trong không gian chung.
         text_model: model chữ đã dùng để mã hoá text_vec (chọn index chữ tương ứng).
         Trả về danh sách [(idx, điểm)] giảm dần."""
-        idx_txt = self.idx_txt_by[self.model_key(text_model)]
+        m = self.model_key(text_model)
+        assert image_vec is None or space_of(m) == "laion", "truy vấn ảnh chỉ chạy trong không gian LAION"
+        idx_txt, idx_img = self.idx_txt_by[m], self.idx_img_by[space_of(m)]
         w = {**DEFAULT_WEIGHTS, **(weights or {})}
         if w["bm25"] == "auto":  # trọng số thích ứng theo loại truy vấn
             w["bm25"] = bm25_auto_weight(text)
@@ -245,11 +295,11 @@ class Recommender:
         if text_vec is not None and image_vec is not None:
             c = image_vec + compose * text_vec
             c = (c / np.linalg.norm(c)).astype(np.float32)
-            jobs += [("c2i", self.idx_img, c), ("c2t", idx_txt, c)]
+            jobs += [("c2i", idx_img, c), ("c2t", idx_txt, c)]
         elif text_vec is not None:
-            jobs += [("t2i", self.idx_img, text_vec), ("t2t", idx_txt, text_vec)]
+            jobs += [("t2i", idx_img, text_vec), ("t2t", idx_txt, text_vec)]
         elif image_vec is not None:
-            jobs += [("i2i", self.idx_img, image_vec), ("i2t", idx_txt, image_vec)]
+            jobs += [("i2i", idx_img, image_vec), ("i2t", idx_txt, image_vec)]
         if not jobs:
             raise ValueError("cần ít nhất một trong text hoặc ảnh")
         score = {}
@@ -416,6 +466,13 @@ class Recommender:
     # ---- gợi ý + câu giải thích theo mẫu ----
     def recommend(self, text=None, image=None, k=5, check=True, text_model=None, **kw):
         kw["text_model"] = self.model_key(text_model)
+        if image is not None and space_of(kw["text_model"]) != "laion":
+            kw["text_model"] = self.image_model  # có ảnh: vector ảnh và chữ phải cùng không gian LAION
+        res = self._recommend_outer(text, image, k, check, **kw)
+        res["text_model"] = kw["text_model"]  # model thực sự dùng (giao diện hiển thị)
+        return res
+
+    def _recommend_outer(self, text, image, k, check, **kw):
         tv = self.encode_text(text, kw["text_model"]) if text and text.strip() else None   # mã hoá ở ngoài khoá (phần tốn CPU nhất)
         iv = self.encode_image(image) if image is not None else None
         if check and tv is not None and iv is not None and kw["text_model"] != "goc":

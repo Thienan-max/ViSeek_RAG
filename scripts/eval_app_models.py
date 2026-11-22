@@ -21,12 +21,15 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from bm25 import strip_accents
 from query_parse import parse_specs, specs_match
-from recommender import ROOT, TEXT_MODELS, Recommender
+import kg as kgmod
+from recommender import ROOT, TEXT_MODELS, Recommender, space_of
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
-rec = Recommender(); kg, rows = rec.kg, rec.rows
+# python -X utf8 scripts/eval_app_models.py [--models siglip2_ft ft]   (mặc định: mọi model có trong app)
+MODELS = sys.argv[sys.argv.index("--models") + 1:] if "--models" in sys.argv else None
+rec = Recommender(text_models=MODELS); kg, rows = rec.kg, rec.rows
 N = len(rows)
 
 # ---- bộ truy vấn mã model / thông số: chép nguyên cách sinh của eval_hybrid.py ----
@@ -75,12 +78,16 @@ def evaluate(m):
     def top10(q):
         return [j for j, _ in rec.retrieve_vectors(text_vec=vec(q), text=q, text_model=m)[:10]]
     out = {}
+    per_q = {}  # kết quả từng câu, để so cặp hai model (McNemar / đếm thắng-thua)
     t0 = time.perf_counter()
     for strip in (False, True):
         pl = pg = 0
+        key = "ngu_nghia_" + ("khong_dau" if strip else "co_dau")
+        per_q[key] = []
         for c in leaves:
             q = kg.cat_name[c]; q = strip_accents(q) if strip else q
             r = top10(q)
+            per_q[key].append(float(np.mean([kg.leaf(j) == c for j in r])))
             pl += np.mean([kg.leaf(j) == c for j in r]); pg += np.mean([kg.top(j) == kg.top(kg.by_leaf[c][0]) for j in r])
         out["ngu_nghia_" + ("khong_dau" if strip else "co_dau")] = {"P@10_la": 100 * pl / len(leaves), "P@10_nhom": 100 * pg / len(leaves)}
     h1 = 0
@@ -97,7 +104,13 @@ def evaluate(m):
         for i in test:
             q = strip_accents(rows[i]["name"]) if strip else rows[i]["name"]
             r = top10(q); h1 += bool(r) and r[0] == i; h10 += i in r
+            per_q.setdefault("ten_test_" + ("khong_dau" if strip else "co_dau"), []).append(int(bool(r) and r[0] == i))
         out["ten_test_" + ("khong_dau" if strip else "co_dau")] = {"hit@1": 100 * h1 / len(test), "hit@10": 100 * h10 / len(test)}
+    out["ma_hoa_chu_ms_tb"] = 1000 * float(np.mean(enc_t))
+    out["per_query"] = per_q
+    if space_of(m) != "laion":  # cổng mâu thuẫn trong app luôn dùng vector chữ LAION Gốc: không phụ thuộc model này
+        out["thoi_gian_danh_gia_s"] = time.perf_counter() - t0
+        return out
     # quy tắc mâu thuẫn ảnh-chữ (ngưỡng mặc định của app)
     rej = lambda pairs: 100 * float(np.mean([rec.check_consistency(t, img_all[i], exclude=int(i))["conflict"] for t, i in pairs]))
     short = lambda j: vec(kg.cat_name[kg.leaf(j)])
@@ -107,15 +120,19 @@ def evaluate(m):
         "mau_thuan_ten_day_du": rej([(vec(rows[j]["name"]), i) for i, j in zip(test, other)]),
         "mau_thuan_danh_muc_ngan": rej([(short(j), i) for i, j in zip(test, other)]),
         "chi_thuoc_tinh": rej([(vec(ATTR[n % len(ATTR)]), i) for n, i in enumerate(test)])}
-    out["ma_hoa_chu_ms_tb"] = 1000 * float(np.mean(enc_t))
     out["thoi_gian_danh_gia_s"] = time.perf_counter() - t0
     return out
 
 
 res = {"n": {"ngu_nghia": len(leaves), "ma_model": len(codes), "thong_so": len(specs), "ten_test": len(test)}, "models": {}}
-for m in rec.text_models:
+for m in (MODELS or rec.text_models):
     res["models"][m] = evaluate(m)
     print(f"\n== {m} ({TEXT_MODELS[m]['label']}) ==", flush=True)
     for k, v in res["models"][m].items():
+        if k == "per_query":
+            continue
         print(f"  {k}: {json.dumps(v, ensure_ascii=False) if isinstance(v, dict) else round(v, 1)}", flush=True)
-json.dump(res, open(os.path.join(ROOT, "reports", "v3_app_models.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=2, default=float)
+# ghi vào thư mục dự án (kgmod.ROOT), không phải ROOT dữ liệu (VISEEK_DATA_ROOT có thể là bản sao chỉ đọc)
+OUT = os.path.join(kgmod.ROOT, "reports", "v3_app_models.json" if not MODELS else f"app_models_{'_'.join(MODELS)}.json")
+json.dump(res, open(OUT, "w", encoding="utf-8"), ensure_ascii=False, indent=2, default=float)
+print("->", OUT)
