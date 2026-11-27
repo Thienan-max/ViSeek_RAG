@@ -5,8 +5,9 @@ const tip = (m) =>
   `${m.desc}` +
   (m.metrics ? `\nTập test ${m.metrics.n_test.toLocaleString("vi-VN")} SP: R@1 chữ→ảnh ${m.metrics.r1}% (gõ không dấu ${m.metrics.r1_noacc}%)` : "");
 
-export default function ModelPicker({ models, value, onChange }) {
-  if (!models?.length) return null;
+export default function ModelPicker({ models: all, value, onChange }) {
+  const models = (all || []).filter((m) => !m.hidden); // máy chủ ẩn model phụ ở bản online (VISEEK_UI_MODELS)
+  if (!models.length) return null;
   return (
     <div className="flex items-center gap-1.5">
       <Cpu size={15} className="hidden shrink-0 text-ink-soft lg:block" aria-hidden="true" />

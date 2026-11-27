@@ -13,11 +13,12 @@ export const getModels = () => fetch("/api/models").then(asJson);
 export const getAdviseExamples = (model = "") =>
   fetch(`/api/advise/examples?model=${encodeURIComponent(model)}`).then(asJson);
 
-export function search({ text = "", image = null, k = 12, model = "" }) {
+export function search({ text = "", image = null, k = 12, model = "", cat = "" }) {
   const fd = new FormData();
   fd.append("text", text);
   fd.append("k", String(k));
   fd.append("model", model); // model chữ (v3); rỗng = mặc định của máy chủ
+  if (cat) fd.append("cat", cat); // ô ngành hàng: máy chủ lấy theo nhóm KG, không tìm theo chữ
   if (image) fd.append("image", image);
   return fetch("/api/search", { method: "POST", body: fd }).then(asJson);
 }

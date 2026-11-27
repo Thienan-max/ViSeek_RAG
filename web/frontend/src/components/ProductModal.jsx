@@ -35,7 +35,7 @@ export default function ProductModal({ idx, reasons, onClose, onOpen }) {
               </div>
               <div className="flex flex-col gap-4">
                 <p className="text-xs uppercase tracking-[.18em] text-teal">{p.category_path.join(" · ")}</p>
-                <h2 className="font-display text-2xl leading-tight sm:text-3xl">{p.name}</h2>
+                <h2 className="font-display text-2xl leading-snug sm:text-3xl">{p.name}</h2>
                 <div className="flex flex-wrap items-center gap-3 text-sm text-ink-soft">
                   {p.rating && p.reviews > 0 && (
                     <span className="flex items-center gap-1"><Star size={14} className="fill-amber-400 text-amber-400" />

@@ -24,7 +24,10 @@ function Thinking({ label }) {
   );
 }
 
-function Answer({ a, onAsk, onOpen }) {
+// Ai viết lời khuyên: LLM qua API (bản demo online) hay LLM chạy trên máy (bản thuyết trình)
+const llmSource = (h) => (h?.llm_remote ? `mô hình ngôn ngữ ${h.llm} (gọi qua API)` : "mô hình ngôn ngữ chạy cục bộ");
+
+function Answer({ a, onAsk, onOpen, health }) {
   if (a.error) return <p className="rounded-2xl bg-clay-soft px-4 py-3 text-sm text-[#7a4a22]">{a.error}</p>;
   if (a.smalltalk) return ( // lời chào / câu không phải nhu cầu mua sắm: không tìm hàng
     <div className="space-y-3">
@@ -87,14 +90,14 @@ function Answer({ a, onAsk, onOpen }) {
       {a.timing && (
         <p className="text-[11px] text-ink-soft/70">
           Hiểu ý {a.timing.planner_s} s · tìm {a.timing.retrieval_s} s · viết {a.timing.writer_s} s · tổng {a.timing.total_s} s
-          {a.cached ? " (câu mẫu đã chạy sẵn)" : ""} · lời khuyên do mô hình ngôn ngữ chạy cục bộ viết, có thể sai.
+          {a.cached ? " (câu mẫu đã chạy sẵn)" : ""} · lời khuyên do {llmSource(health)} viết, có thể sai.
         </p>
       )}
     </div>
   );
 }
 
-export default function Advisor({ onOpen, initialQuery = "", model = "", models = [] }) {
+export default function Advisor({ onOpen, initialQuery = "", model = "", models = [], health = null }) {
   const [msgs, setMsgs] = useState([]);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
@@ -144,10 +147,10 @@ export default function Advisor({ onOpen, initialQuery = "", model = "", models 
   return (
     <main className="mx-auto flex min-h-[70vh] max-w-5xl flex-col px-4 pt-8 sm:px-6">
       <div className="mb-8 text-center">
-        <p className="text-xs font-medium uppercase tracking-[.25em] text-teal">Tư vấn AI · chạy cục bộ</p>
-        <h1 className="font-display text-4xl sm:text-5xl">Kể hoàn cảnh, ViSeek gợi ý món cần mua</h1>
+        <p className="text-xs font-medium uppercase tracking-[.25em] text-teal">Tư vấn AI · {health?.llm_remote ? "LLM qua API" : "chạy cục bộ"}</p>
+        <h1 className="font-display text-4xl leading-[1.25] sm:text-5xl sm:leading-[1.22]">Kể hoàn cảnh, ViSeek gợi ý món cần mua</h1>
         <p className="mx-auto mt-3 max-w-2xl text-sm text-ink-soft">
-          Mô hình ngôn ngữ nhỏ (Gemma) tách nhu cầu thành từng món, ViSeek tìm từng món trong kho, rồi viết lời khuyên
+          Mô hình ngôn ngữ {health?.llm_remote ? `(${health.llm})` : "nhỏ (Gemma)"} tách nhu cầu thành từng món, ViSeek tìm từng món trong kho, rồi viết lời khuyên
           <b className="text-ink"> chỉ dựa trên sản phẩm tìm được</b>. Món nào kho chưa có sẽ được nói thẳng.
         </p>
       </div>
@@ -168,7 +171,7 @@ export default function Advisor({ onOpen, initialQuery = "", model = "", models 
         {msgs.map((m) => (
           <div key={m.id} className="fade-up space-y-4">
             <div className="ml-auto w-fit max-w-[85%] rounded-3xl rounded-br-md bg-teal px-5 py-3 text-white">{m.q}</div>
-            <Answer a={m.a} onAsk={ask} onOpen={onOpen} />
+            <Answer a={m.a} onAsk={ask} onOpen={onOpen} health={health} />
             {m.model && <p className="text-[11px] text-ink-soft/70">Tìm món bằng model {modelLabel(models, m.model)}</p>}
           </div>
         ))}

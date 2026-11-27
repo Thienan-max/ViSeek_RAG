@@ -8,6 +8,8 @@ không có logic tìm kiếm riêng ở đây.
 Biến môi trường: PORT (mặc định 8000), HOST (mặc định 127.0.0.1), ADVISOR_FREE (1 = cho câu tư vấn tự do; mặc định 1),
 VISEEK_TEXT_MODEL (model chữ mặc định: siglip2_ft | ft | ft_kg | goc; mặc định siglip2_ft),
 VISEEK_DATA_ROOT (thư mục chứa data/ và vector_store/ để đọc; mặc định là thư mục dự án).
+Bản demo online: VISEEK_IMG_CDN=1 lấy ảnh từ thumbnail_url (CDN Tiki) thay vì data/images/ (không phải đưa 57k ảnh
+lên máy chủ); VISEEK_UI_MODELS=siglip2_ft chỉ hiện các model này ở nút chọn (model khác vẫn chạy ngầm, vd LAION cho ảnh).
 Cache lời tư vấn luôn ghi vào data/cache/ của thư mục dự án này, không ghi vào VISEEK_DATA_ROOT.
 
 v3: chọn model chữ cho từng truy vấn (tham số `model`); danh sách + số đo ở /api/models.
@@ -42,9 +44,14 @@ app = FastAPI(title="ViSeek API", docs_url="/api/docs", openapi_url="/api/openap
 
 
 # ---- tiện ích ----
+IMG_CDN = os.environ.get("VISEEK_IMG_CDN", "0") == "1"
+UI_MODELS = [m for m in os.environ.get("VISEEK_UI_MODELS", "").split(",") if m.strip()]
+
+
 def image_url(row):
-    """Ảnh từ máy (không phụ thuộc CDN); sản phẩm người dùng đề xuất đã có sẵn data URI."""
-    return row["thumbnail_url"] if row.get("user_added") else f"/img/{row['image_file']}"
+    """Ảnh từ máy (không phụ thuộc CDN); sản phẩm người dùng đề xuất đã có sẵn data URI.
+    VISEEK_IMG_CDN=1: dùng thumbnail_url của Tiki (bản online không mang theo thư mục ảnh)."""
+    return row["thumbnail_url"] if (IMG_CDN or row.get("user_added")) else f"/img/{row['image_file']}"
 
 
 def card(idx, extra=None):
@@ -77,7 +84,7 @@ def read_image(upload):
 @app.get("/api/health")
 def health():
     return {"ok": True, "products": len(REC.rows), "user_added": REC.n_user_added, "llm": advisor.LLM_MODEL,
-            "advisor_free": ADVISOR_FREE, "text_models": REC.text_models, "default_model": REC.default_model}
+            "llm_remote": advisor.REMOTE_LLM, "advisor_free": ADVISOR_FREE, "text_models": REC.text_models, "default_model": REC.default_model}
 
 
 def _test_metrics(run):
@@ -93,7 +100,8 @@ def _test_metrics(run):
 @app.get("/api/models")
 def models():
     return [{"id": m, "label": TEXT_MODELS[m]["label"], "desc": TEXT_MODELS[m]["desc"], "run": TEXT_MODELS[m]["run"],
-             "default": m == REC.default_model, "metrics": _test_metrics(TEXT_MODELS[m]["run"])} for m in REC.text_models]
+             "default": m == REC.default_model, "metrics": _test_metrics(TEXT_MODELS[m]["run"]),
+             "hidden": bool(UI_MODELS) and m not in UI_MODELS} for m in REC.text_models]  # ẩn khỏi nút chọn, vẫn có nhãn
 
 
 _CATS = None
@@ -113,8 +121,36 @@ def categories():
     return _CATS
 
 
+def browse_category(cat, k):
+    """Bấm ô ngành hàng: lấy thẳng sản phẩm của nhóm gốc trong KG, xếp theo lượt bán.
+    Trước đây tên nhóm bị đem đi tìm như một câu ("Nhà Sách Tiki" -> ly cocktail "Tiki", thuốc chuột "Green Home")."""
+    t = time.perf_counter()
+    members = REC.kg.by_top.get(cat)
+    if not members:
+        raise HTTPException(404, "Không có nhóm ngành hàng này.")
+    name = REC.kg.cat_name.get(cat, cat)
+    top = sorted(members, key=lambda j: -(REC.rows[j]["quantity_sold"] or 0))[:k]
+    items = []
+    for rank, j in enumerate(top):
+        r = REC.rows[j]
+        reasons = [f"Thuộc nhóm «{name}»."]
+        if r.get("quantity_sold"):
+            reasons.append(f"Đã bán {r['quantity_sold']:,} sản phẩm.".replace(",", "."))
+        if r.get("review_count"):
+            reasons.append(f"Được đánh giá {r['rating_average']:.1f}★ từ {r['review_count']} lượt.")
+        items.append(card(j, {"labels": ["Bán chạy nhất"] if rank == 0 else [], "reasons": reasons}))
+    n = f"{len(members):,}".replace(",", ".")  # 1.990 kiểu Việt; chỉ đổi dấu trong con số, không đổi trong câu
+    summary = (f"Nhóm «{name}» có {n} sản phẩm; đây là {len(items)} món bán chạy nhất. "
+               "Muốn tìm món cụ thể trong nhóm, hãy gõ mô tả vào ô tìm kiếm.")
+    return {"summary": summary, "items": items, "related": [], "novelty": None, "photo": None,
+            "ms": round((time.perf_counter() - t) * 1000), "model": None, "category": {"id": cat, "name": name}}
+
+
 @app.post("/api/search")
-def search(text: str = Form(""), k: int = Form(12), model: str = Form(""), image: UploadFile | None = File(None)):
+def search(text: str = Form(""), k: int = Form(12), model: str = Form(""), cat: str = Form(""),
+           image: UploadFile | None = File(None)):
+    if cat:
+        return browse_category(cat, max(1, min(int(k), 24)))
     text = " ".join(text.split())[:MAX_TEXT]
     img = read_image(image)
     if not text and img is None:

@@ -21,7 +21,7 @@ export default function Home({ cats, onSearch, loading }) {
           <div className="relative grid grid-cols-1 items-center gap-10 lg:grid-cols-[1.25fr_1fr]">
             <div className="min-w-0 space-y-6">
               <p className="text-xs font-medium uppercase tracking-[.25em] text-teal">Tiếng Việt · Hình ảnh · Đồ thị tri thức</p>
-              <h1 className="font-display text-4xl leading-[1.08] sm:text-6xl">
+              <h1 className="font-display text-4xl leading-[1.28] sm:text-6xl sm:leading-[1.22]">
                 Tìm đồ bằng <i className="text-teal">chữ</i>, bằng <i className="text-clay">ảnh</i>, bằng tiếng Việt.
               </h1>
               <p className="max-w-xl text-ink-soft">
@@ -55,7 +55,7 @@ export default function Home({ cats, onSearch, loading }) {
       <section className="mx-auto max-w-6xl px-4 pt-16 sm:px-6">
         <div className="mb-8 flex flex-wrap items-end justify-between gap-x-4 gap-y-1">
           <div>
-            <h2 className="font-display text-3xl">Khám phá theo ngành hàng</h2>
+            <h2 className="mb-1.5 font-display text-3xl leading-snug">Khám phá theo ngành hàng</h2>
             <p className="text-sm text-ink-soft">{cats.length} nhóm ngành gốc trong đồ thị tri thức</p>
           </div>
           {cats.length > 12 && (
@@ -66,7 +66,7 @@ export default function Home({ cats, onSearch, loading }) {
         </div>
         <div className="grid grid-cols-3 gap-x-4 gap-y-8 sm:grid-cols-4 lg:grid-cols-6">
           {shown.map((c) => (
-            <button key={c.id} onClick={() => onSearch({ text: c.name })} className="group flex flex-col items-center gap-3 text-center">
+            <button key={c.id} onClick={() => onSearch({ cat: c.id })} className="group flex flex-col items-center gap-3 text-center">
               <span className="block h-24 w-24 overflow-hidden rounded-full border border-black/5 bg-white shadow-sm transition group-hover:-translate-y-1 group-hover:shadow-lg sm:h-32 sm:w-32">
                 <Img src={c.image} alt={c.name} className="h-full w-full p-3" />
               </span>
@@ -80,7 +80,7 @@ export default function Home({ cats, onSearch, loading }) {
       {/* Dải tư vấn */}
       <section className="mx-auto max-w-6xl px-4 pt-16 sm:px-6">
         <div className="flex flex-col items-center justify-between gap-5 rounded-3xl bg-teal px-8 py-8 text-white sm:flex-row">
-          <p className="font-display text-2xl sm:text-3xl">Chưa biết mua gì? Kể hoàn cảnh, ViSeek lo phần còn lại.</p>
+          <p className="font-display text-2xl leading-snug sm:text-3xl">Chưa biết mua gì? Kể hoàn cảnh, ViSeek lo phần còn lại.</p>
           <a href="#/tu-van" className="flex shrink-0 items-center gap-2 rounded-full border-2 border-white px-6 py-2.5 text-sm font-semibold hover:bg-white hover:text-teal">
             Thử Tư vấn AI <ArrowRight size={16} />
           </a>
@@ -89,7 +89,7 @@ export default function Home({ cats, onSearch, loading }) {
 
       {/* Cách hoạt động */}
       <section className="mx-auto max-w-6xl px-4 pt-20 sm:px-6">
-        <h2 className="text-center font-display text-3xl text-teal sm:text-4xl">Tìm trước, rồi mới trả lời</h2>
+        <h2 className="text-center font-display text-3xl leading-snug text-teal sm:text-4xl">Tìm trước, rồi mới trả lời</h2>
         <p className="mb-10 text-center text-sm uppercase tracking-[.2em] text-ink-soft">KG-RAG: truy xuất kết hợp đồ thị tri thức</p>
         <div className="grid gap-5 md:grid-cols-3">
           {[

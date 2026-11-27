@@ -42,7 +42,10 @@ export function Footer({ health }) {
           <Logo />
           <p className="max-w-sm text-sm leading-relaxed text-ink-soft">
             Tìm và tư vấn mua sắm bằng tiếng Việt và hình ảnh. Truy xuất đa phương thức kết hợp đồ thị tri thức (KG-RAG),
-            nhánh chữ của CLIP được fine-tune trên dữ liệu Tiki; chạy hoàn toàn trên máy, không gọi API bên ngoài.
+            nhánh chữ của SigLIP 2 được fine-tune trên dữ liệu Tiki.{" "}
+            {health?.llm_remote
+              ? `Tìm kiếm chạy trên máy chủ của đồ án; lời tư vấn do ${health.llm} viết, gọi qua API.`
+              : "Chạy hoàn toàn trên máy, không gọi API bên ngoài."}
           </p>
         </div>
         <div className="space-y-2 text-sm">
@@ -54,7 +57,7 @@ export function Footer({ health }) {
           <p className="font-semibold">Thực hiện</p>
           <p className="text-ink-soft">Vũ Thiên An · MSSV 24520081</p>
           <p className="text-ink-soft">Khoa học Dữ liệu, khoá 2024–2028</p>
-          {health && <p className="text-xs text-ink-soft/80">{health.products.toLocaleString("vi-VN")} sản phẩm trong kho · LLM: {health.llm} · ViSeek v3</p>}
+          {health && <p className="text-xs text-ink-soft/80">{health.products.toLocaleString("vi-VN")} sản phẩm trong kho · LLM: {health.llm}{health.llm_remote ? " (API)" : " (cục bộ)"} · ViSeek v4</p>}
         </div>
       </div>
       <p className="border-t border-black/5 px-4 py-4 text-center text-xs text-ink-soft/80">

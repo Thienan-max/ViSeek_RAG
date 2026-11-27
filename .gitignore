@@ -13,3 +13,5 @@ web/frontend/dist/
 # Báo cáo môn học: chỉ giữ trên máy
 report/
 latex_mau.txt
+# Script triển khai demo (có endpoint Azure, đường dẫn máy): chỉ giữ trên máy
+deploy/
