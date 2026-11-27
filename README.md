@@ -1,12 +1,12 @@
 # ViSeek: Gợi ý mua hàng đa phương thức tiếng Việt
 
-Tìm và tư vấn sản phẩm bằng **câu tiếng Việt và/hoặc ảnh** trên **57.031 sản phẩm Tiki**. Hệ thống chạy hoàn toàn cục bộ trên CPU và không gọi API ngoài.
+Tìm và tư vấn sản phẩm bằng **câu tiếng Việt và/hoặc ảnh** trên **57.031 sản phẩm Tiki**. Hệ thống chạy được hoàn toàn cục bộ trên CPU; riêng phần tư vấn có thể dùng LLM qua API nếu muốn.
 
 Phần Deep Learning có hai bước:
 1. So sánh công bằng 5 bộ mã hoá ảnh–chữ: CLIP, CLIP + dịch, LAION XLM-R, SigLIP 2 và ViSigLIP-OT.
 2. Tinh chỉnh nhánh chữ kiểu **LiT** cho LAION và SigLIP 2 theo cùng một công thức.
 
-Hệ thống còn kết hợp BM25, đồ thị tri thức và một LLM cục bộ nhỏ để viết lời tư vấn.
+Hệ thống còn kết hợp BM25, đồ thị tri thức và một LLM nhỏ để viết lời tư vấn.
 
 > Đồ án môn Deep Learning cho Khoa học Dữ liệu, UIT (ĐHQG-HCM).
 
@@ -29,6 +29,7 @@ Hai dòng LiT là trung bình 3 seed.
 
 - **Đánh giá trong toàn hệ thống:** khi dùng SigLIP 2 + LiT thay cho LAION + LiT, tỉ lệ tìm đúng sản phẩm theo tên (hit@1) tăng từ **89,0 lên 95,5**.
 - **Các thành phần khác:** truy xuất lai BM25 + vector nâng hit@1 khi tìm theo mã model từ 6,0 lên 67,0.
+- **Trợ lý chỉ tư vấn mua sắm:** với 26 câu cố nhờ việc khác (viết code, làm thơ, dịch…), số câu lọt giảm từ 11/18 xuống **0/26**; 10/10 câu hỏi mua sắm bình thường không bị chặn nhầm.
 
 Chi tiết và kiểm định thống kê ở [`reports/`](reports/), xem từ [`reports/v4/eval.md`](reports/v4/eval.md).
 
@@ -38,8 +39,10 @@ Chi tiết và kiểm định thống kê ở [`reports/`](reports/), xem từ [
 câu hỏi + ảnh (tuỳ chọn)
   → mã hoá: chữ bằng SigLIP 2 · FT, ảnh bằng LAION · FT
   → truy xuất lai (FAISS + BM25, RRF) → xếp lại theo đồ thị tri thức
-  → danh sách gợi ý + lời tư vấn (Gemma 4 E2B qua LM Studio)
+  → danh sách gợi ý + lời tư vấn (Gemma 4 E2B qua LM Studio, hoặc LLM qua API)
 ```
+
+Trong phần tư vấn, LLM đọc câu hỏi chỉ được trả JSON theo schema cố định, còn LLM viết lời tư vấn không thấy câu gốc. Nhờ vậy, lệnh cài trong câu hỏi không điều khiển được câu trả lời.
 
 Mã chính:
 - [`scripts/recommender.py`](scripts/recommender.py): tìm kiếm và gợi ý.
@@ -58,6 +61,8 @@ cd web/frontend && npm install && npm run build && cd ../..
 lms load google/gemma-4-e2b --context-length 4096   # tuỳ chọn
 python -X utf8 web/server.py                        # http://127.0.0.1:8000
 ```
+
+Muốn dùng LLM qua API kiểu OpenAI thay cho LM Studio thì đặt `LLM_API_KEY`, `LLM_URL` và `LLM_MODEL` trước khi chạy server.
 
 Dữ liệu, chỉ mục và checkpoint (vài GB) **không có trong repo**. Có thể dựng lại theo thứ tự:
 1. Lấy dữ liệu: `crawl_tiki.py` → `clean_tiki.py` → `download_images.py` → `validate_dataset.py`.
